@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install
+      - run: npm run check
+      - run: npm run build
+      - run: node dist/cli.js compare examples/baseline.json examples/compatible.json
+      - name: Breaking fixture must fail
+        shell: bash
+        run: |
+          set +e
+          node dist/cli.js compare examples/baseline.json examples/breaking.json
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then
+            echo "expected exit 1, got $status"
+            exit 1
+          fi

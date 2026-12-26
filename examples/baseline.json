@@ -1,0 +1,34 @@
+{
+  "tools": [
+    {
+      "name": "search_notes",
+      "description": "Search notes in a workspace.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "format": { "type": "string", "enum": ["plain", "markdown"] }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "hits": { "type": "array", "items": { "type": "object" } },
+          "total": { "type": "integer" }
+        },
+        "required": ["hits", "total"]
+      }
+    },
+    {
+      "name": "list_notebooks",
+      "description": "List notebooks.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      }
+    }
+  ]
+}

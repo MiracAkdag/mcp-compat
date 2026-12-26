@@ -1,0 +1,43 @@
+{
+  "name": "mcp-compat",
+  "version": "0.1.0",
+  "description": "Check whether yesterday's MCP clients can still call today's tools.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "mcp-compat": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "tsc -p tsconfig.json --noEmit && vitest run",
+    "example": "node dist/cli.js compare examples/baseline.json examples/breaking.json"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "contract",
+    "compatibility",
+    "json-schema",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MiracAkdag/mcp-compat.git"
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.0",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
