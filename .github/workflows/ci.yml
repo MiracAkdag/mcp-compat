@@ -29,15 +29,18 @@ jobs:
           cd "$tmp"
           npm install "$GITHUB_WORKSPACE/$pack"
           ./node_modules/.bin/mcp-catalog-compat demo
+          ./node_modules/.bin/mcp-catalog-compat demo live
           ./node_modules/.bin/mcp-catalog-compat compare examples/baseline.json examples/optional-add.json
           set +e
           ./node_modules/.bin/mcp-catalog-compat demo breaking
           breaking_demo=$?
           ./node_modules/.bin/mcp-catalog-compat compare examples/baseline.json examples/breaking.json
           breaking_compare=$?
+          ./node_modules/.bin/mcp-catalog-compat compare corpus/pairs/playwright-mcp@0.0.71.json corpus/pairs/playwright-mcp@0.0.72.json
+          breaking_pair=$?
           set -e
-          if [ "$breaking_demo" -ne 1 ] || [ "$breaking_compare" -ne 1 ]; then
-            echo "expected demo breaking and bundled compare to exit 1, got $breaking_demo and $breaking_compare"
+          if [ "$breaking_demo" -ne 1 ] || [ "$breaking_compare" -ne 1 ] || [ "$breaking_pair" -ne 1 ]; then
+            echo "expected demo breaking, bundled compare, and corpus pair to exit 1, got $breaking_demo, $breaking_compare, and $breaking_pair"
             exit 1
           fi
       - run: node dist/cli.js compare examples/baseline.json examples/compatible.json
@@ -89,6 +92,34 @@ jobs:
             exit 1
           fi
 
+  github-npx:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: GitHub package runs the stranger loop from a clean directory
+        shell: bash
+        run: |
+          tmp="$(mktemp -d)"
+          cd "$tmp"
+          pkg="github:${{ github.repository }}#${{ github.sha }}"
+          npx --yes --package="$pkg" mcp-catalog-compat demo
+          npx --yes --package="$pkg" mcp-catalog-compat demo live
+          set +e
+          npx --yes --package="$pkg" mcp-catalog-compat demo breaking
+          breaking_demo=$?
+          npx --yes --package="$pkg" mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+          breaking_compare=$?
+          npx --yes --package="$pkg" mcp-catalog-compat compare corpus/pairs/chrome-devtools-mcp@1.7.0.json corpus/pairs/chrome-devtools-mcp@1.8.0.json
+          breaking_pair=$?
+          set -e
+          if [ "$breaking_demo" -ne 1 ] || [ "$breaking_compare" -ne 1 ] || [ "$breaking_pair" -ne 1 ]; then
+            echo "expected breaking demo, bundled compare, and corpus pair to exit 1, got $breaking_demo, $breaking_compare, and $breaking_pair"
+            exit 1
+          fi
+
   action:
     runs-on: ubuntu-latest
     steps:
@@ -104,7 +135,7 @@ jobs:
           INPUT_BASELINE: examples/demo/mcp-tools.json
           INPUT_COMMAND: node examples/demo/server-b.mjs
           INPUT_FAIL_ON: breaking
-          INPUT_VERSION: "0.3.4"
+          INPUT_VERSION: "0.3.5"
           GITHUB_ACTION_PATH: ${{ github.workspace }}
         run: |
           set +e

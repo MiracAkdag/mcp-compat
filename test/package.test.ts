@@ -20,6 +20,6 @@ describe("published package manifest", () => {
       const source = readFileSync(join(root, target), "utf8");
       expect(source.startsWith("#!/usr/bin/env node"), `${target} must keep the node shebang`).toBe(true);
     }
-    expect(pkg.files).toEqual(expect.arrayContaining(["dist", "examples"]));
+    expect(pkg.files).toEqual(expect.arrayContaining(["dist", "examples", "corpus"]));
   });
 });

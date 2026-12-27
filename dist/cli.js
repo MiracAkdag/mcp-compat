@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { existsSync, realpathSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BehaviorError, runBehaviorCheck } from "./behavior.js";
@@ -14,7 +15,7 @@ const CLI_NAME = "mcp-catalog-compat";
 const HELP = `${CLI_NAME} — can yesterday's MCP clients still call today's tools?
 
 Usage:
-  ${CLI_NAME} demo [breaking|optional-add|description-only] [options]
+  ${CLI_NAME} demo [breaking|optional-add|description-only|live] [options]
   ${CLI_NAME} compare <baseline.json> <candidate.json> [options]
   ${CLI_NAME} compare examples/baseline.json examples/breaking.json
   ${CLI_NAME} snapshot [options] -- <command> [args...]
@@ -70,7 +71,7 @@ export async function main(argv) {
     const command = args[0];
     try {
         if (command === "demo")
-            return runDemo(args.slice(1));
+            return await runDemo(args.slice(1));
         if (command === "compare")
             return runCompare(args.slice(1));
         if (command === "snapshot")
@@ -110,42 +111,57 @@ const DEMO_CASES = {
         title: "description rewrite stays review and does not fail default CI",
     },
 };
-function bundledExample(name) {
+function bundledFile(...parts) {
     const here = dirname(fileURLToPath(import.meta.url));
-    const candidates = [join(here, "..", "examples", name), join(here, "..", "..", "examples", name)];
+    const candidates = [join(here, "..", ...parts), join(here, "..", "..", ...parts)];
     for (const candidate of candidates) {
         if (existsSync(candidate))
             return candidate;
     }
-    throw new LoadError(`Bundled example ${name} is missing. Reinstall mcp-catalog-compat.`);
+    throw new LoadError(`Bundled file ${parts.join("/")} is missing. Reinstall mcp-catalog-compat.`);
 }
-/** Resolve cwd files first, then bundled examples/ fixtures from any directory. */
+function bundledExample(name) {
+    return bundledFile("examples", name);
+}
+/** Resolve cwd files first, then bundled examples/ and corpus/ fixtures from any directory. */
 export function resolveCatalogPath(path) {
     if (existsSync(path))
         return path;
     const normalized = path.replaceAll("\\", "/");
-    const match = /(?:^|\/)examples\/([^/]+\.json)$/.exec(normalized);
-    if (!match)
-        return path;
-    try {
-        return bundledExample(match[1] ?? basename(path));
+    const example = /(?:^|\/)examples\/([^/]+\.json)$/.exec(normalized);
+    if (example) {
+        try {
+            return bundledExample(example[1] ?? basename(path));
+        }
+        catch {
+            return path;
+        }
     }
-    catch {
-        return path;
+    const corpus = /(?:^|\/)corpus\/((?:pairs\/)?[^/]+\.json)$/.exec(normalized);
+    if (corpus?.[1]) {
+        try {
+            return bundledFile("corpus", ...corpus[1].split("/"));
+        }
+        catch {
+            return path;
+        }
     }
+    return path;
 }
-function runDemo(args) {
+async function runDemo(args) {
     const options = readCompareOptions(args);
     if (typeof options === "number")
         return options;
     const names = positional(args, new Set(["--fail-on"]));
     if (names.length > 1) {
-        process.stderr.write("demo takes at most one fixture name: breaking, optional-add, or description-only.\n");
+        process.stderr.write("demo takes at most one fixture name: breaking, optional-add, description-only, or live.\n");
         return 2;
     }
     const selected = names[0] ?? "";
+    if (selected === "live")
+        return runLiveDemo();
     if (selected && !(selected in DEMO_CASES)) {
-        process.stderr.write("demo fixture must be breaking, optional-add, or description-only.\n");
+        process.stderr.write("demo fixture must be breaking, optional-add, description-only, or live.\n");
         return 2;
     }
     const baseline = bundledExample("baseline.json");
@@ -171,6 +187,42 @@ function runDemo(args) {
         ? "Demo split matched: optional-add 0, breaking 1, description-only 0.\n"
         : "Demo split did not match the documented verdicts.\n");
     return matched ? 0 : 1;
+}
+async function runLiveDemo() {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-catalog-compat-demo-"));
+    const launch = join(dir, "server.mjs");
+    const baseline = join(dir, "baseline.json");
+    const node = process.execPath;
+    try {
+        process.stdout.write(`${CLI_NAME} demo live — snapshot A, check A, fail B on a required field, pass C, fail C at review.\n\n`);
+        copyFileSync(bundledFile("examples", "demo", "server-a.mjs"), launch);
+        process.stdout.write("== snapshot A\n");
+        const snapshot = await captureCatalog({ transport: "stdio", stdio: { command: node, args: [launch] } }, { timeoutMs: 15_000 });
+        writeCatalog(baseline, snapshot);
+        process.stderr.write(`Wrote ${snapshot.tools.length} tools to a temporary baseline\n\n`);
+        process.stdout.write("== A unchanged\n");
+        const same = await runCheck([baseline, "--", node, launch]);
+        process.stdout.write(`exit ${same}\n\n`);
+        copyFileSync(bundledFile("examples", "demo", "server-b.mjs"), launch);
+        process.stdout.write("== B required field and related breaks\n");
+        const breaking = await runCheck([baseline, "--", node, launch]);
+        process.stdout.write(`exit ${breaking}\n\n`);
+        copyFileSync(bundledFile("examples", "demo", "server-c.mjs"), launch);
+        process.stdout.write("== C optional add stays compatible\n");
+        const optional = await runCheck([baseline, "--", node, launch]);
+        process.stdout.write(`exit ${optional}\n\n`);
+        process.stdout.write("== C description rewrite fails at review\n");
+        const review = await runCheck([baseline, "--fail-on", "review", "--", node, launch]);
+        process.stdout.write(`exit ${review}\n\n`);
+        const matched = same === 0 && breaking === 1 && optional === 0 && review === 1;
+        process.stdout.write(matched
+            ? "Live demo split matched: A 0, B 1, C 0, C review 1.\n"
+            : "Live demo split did not match the documented verdicts.\n");
+        return matched ? 0 : 1;
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 }
 function runCompare(args) {
     const options = readCompareOptions(args);

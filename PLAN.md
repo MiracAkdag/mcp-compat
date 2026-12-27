@@ -26,7 +26,7 @@ Searchers do not type `mcp-compat`. They type `MCP breaking change`, `tools/list
 0.3 is the first public product. The GitHub Action and `npx --package=github:MiracAkdag/mcp-compat` run without cloning. The public CLI name is `mcp-catalog-compat`.
 
 - CLI identity `mcp-catalog-compat`
-- GitHub repository `MiracAkdag/mcp-compat`, release tag `v0.3.4`
+- GitHub repository `MiracAkdag/mcp-compat`, release tag `v0.3.5`
 - `compare`, `snapshot`, `check`, `update`, `host`, `behavior`
 - dual-era stdio and Streamable HTTP, pagination including an empty-string cursor
 - lockfile `mcp-catalog-compat.lock.v1` with launch profile and auth-context names
@@ -38,7 +38,7 @@ Capture lists `tools/list` twice and fails when the two listings disagree.
 
 Unscoped npm `mcp-compat` remains unpublished on purpose: `mcpcompat` already exists, and npm treats punctuation-only variants as the same name. GitHub `mcp-compat` already names several unrelated tools, including a 185-star bundle checker and a PyPI package that does this same job.
 
-v1 is done when a stranger can break a required field and get a red check without cloning. That loop is `mcp-catalog-compat demo`, then `check` against a committed baseline. The GitHub Action builds the tagged checkout.
+v1 is done when a stranger can break a required field and get a red check without cloning. That loop is `mcp-catalog-compat demo`, `demo live`, then `check` against a committed baseline. The GitHub Action builds the tagged checkout.
 
 ## Product
 
@@ -49,9 +49,9 @@ The engine answers one question with evidence:
 The first public command is not a library demo. It is the failing `tools/list` check, then the same check against a live server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check mcp-tools.json -- node server.js
 ```
 
 `mcp-catalog-compat` is the CLI identity. Unscoped `mcp-compat` is a crowded GitHub and package name. The GitHub slug can stay `mcp-compat`. Public commands use the GitHub package form above.
@@ -120,8 +120,8 @@ A baseline that stores only `tools[]` cannot prove two captures are comparable. 
 
 1. Open the GitHub README.
 2. Run the bundled breaking example and see exit 1 with tool name, JSON path, and reason.
-3. Snapshot a local or `npx` server.
-4. Re-run `check` after a required-field change.
+3. Run `demo live` to snapshot the bundled server and fail `check` after a required-field change.
+4. Snapshot a local or `npx` server, then `check` the same server.
 5. Copy the Action snippet into a workflow.
 
 The smallest demo that makes a maintainer care is three commits on one fixture server:
@@ -161,7 +161,7 @@ This is the first public product. 0.3 has the Action, `update`, the README first
 - Installable name `mcp-catalog-compat`, `bin`, zero runtime deps, `examples/` in the package.
 - README first screen: failing output, one `npx` command, one live `check`. Source install stays below. Keep the "what this is not" section.
 - npm keywords in query language. GitHub description and topics use the same search language.
-- Changelog names user-visible verdicts. Tagged release `v0.3.4`.
+- Changelog names user-visible verdicts. Tagged release `v0.3.5`.
 - Stable rule ids on every finding. Compatibility matrix, including `review`.
 - Issue template that requires baseline JSON, candidate JSON or a server command, expected verdict, and actual verdict.
 - Thin GitHub Action: committed baseline, start or point at the PR server, fail on `breaking`, print path and fix. Job summary. `pull_request`, never `pull_request_target`. Node 24. Fork PRs do not get write comments and do not receive repository secrets. Untrusted tool names are escaped so they cannot inject workflow commands.

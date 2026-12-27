@@ -25,6 +25,7 @@ describe("compare CLI", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/mcp-catalog-compat/);
     expect(result.stdout).toMatch(/demo/);
+    expect(result.stdout).toMatch(/live/);
     expect(result.stdout).toMatch(/snapshot/);
     expect(result.stdout).toMatch(/check/);
     expect(result.stdout).toMatch(/update/);
@@ -48,6 +49,27 @@ describe("compare CLI", () => {
     expect(resolveCatalogPath(join(missingRoot, "missing.json"))).toBe(join(missingRoot, "missing.json"));
   });
 
+  it("resolves bundled corpus/pairs fixtures when the working directory has no copy", () => {
+    const missingRoot = mkdtempSync(join(tmpdir(), "mcp-compat-corpus-"));
+    const resolved = resolveCatalogPath(
+      join(missingRoot, "corpus", "pairs", "playwright-mcp@0.0.71.json"),
+    );
+    expect(existsSync(resolved)).toBe(true);
+    expect(resolved.replaceAll("\\", "/")).toMatch(/\/corpus\/pairs\/playwright-mcp@0\.0\.71\.json$/);
+  });
+
+  it("compares a bundled historical pair from a missing working directory", async () => {
+    const missingRoot = mkdtempSync(join(tmpdir(), "mcp-compat-pair-"));
+    const result = await runCli([
+      "compare",
+      join(missingRoot, "corpus", "pairs", "playwright-mcp@0.0.71.json"),
+      join(missingRoot, "corpus", "pairs", "playwright-mcp@0.0.72.json"),
+    ]);
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stdout).toMatch(/TOOL_REMOVED/);
+    expect(result.stdout).toMatch(/browser_run_code/);
+  });
+
   it("runs the bundled demo split without needing fixture paths", async () => {
     const split = await runCli(["demo"]);
     expect(split.status, split.stdout + split.stderr).toBe(0);
@@ -59,6 +81,14 @@ describe("compare CLI", () => {
     const breaking = await runCli(["demo", "breaking"]);
     expect(breaking.status, breaking.stdout + breaking.stderr).toBe(1);
   });
+
+  it("runs the bundled live demo against A, B, and C from any directory", async () => {
+    const live = await runCli(["demo", "live"]);
+    expect(live.status, live.stdout + live.stderr).toBe(0);
+    expect(live.stdout).toMatch(/REQUIRED_ADDED/);
+    expect(live.stdout).toMatch(/DESCRIPTION_CHANGED/);
+    expect(live.stdout).toMatch(/Live demo split matched/);
+  }, 60_000);
 
   it("refuses to write a snapshot when CI is set", async () => {
     const previous = process.env.CI;

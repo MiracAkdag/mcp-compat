@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+- `demo live` snapshots the bundled demo server, checks the same catalog, fails when a required field is added, passes an optional add, and fails the description rewrite at `--fail-on review`.
+- `compare corpus/pairs/...` resolves the historical catalogs bundled with the package from any working directory.
+- Public pins move to `v0.3.5`. Public commands use the GitHub `--package=` form.
+
 ## 0.3.4
 
 - `check` treats snapshot lockfiles and a fresh live capture as the same catalog when only JSON key order differs. Tool `icons` and `annotations` no longer appear as review findings on an unchanged server.

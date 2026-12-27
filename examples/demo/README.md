@@ -11,6 +11,12 @@ These servers list tools over the MCP `2026-07-28` handshake. They never expect 
 `git diff` of `tools/list` fails on B and C. Directional `check` fails only on B. C is compatible for yesterday's caller; `--fail-on review` still fails because the model-facing description changed. Copy each revision onto one `server.mjs` path when you want the recorded launch profile to stay the same. Recorded output is in [docs/demo.md](../../docs/demo.md).
 
 ```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo live
+```
+
+From a local clone, the same loop is:
+
+```bash
 node dist/cli.js snapshot --out baseline.json -- node examples/demo/server-a.mjs
 node dist/cli.js check baseline.json -- node examples/demo/server-a.mjs
 node dist/cli.js check baseline.json -- node examples/demo/server-b.mjs

@@ -33,13 +33,13 @@ Playwright MCP and Chrome DevTools MCP listed tools without a browser or Chrome 
 | Chrome DevTools MCP `1.7.0` → `1.8.0` | Page-scoped tools such as `click` now require `pageId`. Yesterday's caller that sent only `uid` fails. |
 | GitHub MCP `@modelcontextprotocol/server-github@2025.4.8` → official `github-mcp-server@2.4.2` | Consolidated names replaced older tools: `get_pull_request`, `get_issue`, `create_issue`, and `update_issue` are missing. `pull_request_read` and `issue_read` are new names. |
 
-These compares run from a clone. `corpus/` is evidence in the repository, not part of the npm tarball.
+These compares resolve the bundled catalogs from any working directory. From a clone, `node dist/cli.js` is the same command.
 
 ```bash
-node dist/cli.js compare corpus/pairs/playwright-mcp@0.0.71.json corpus/pairs/playwright-mcp@0.0.72.json
-node dist/cli.js compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
-node dist/cli.js compare corpus/pairs/chrome-devtools-mcp@1.7.0.json corpus/pairs/chrome-devtools-mcp@1.8.0.json
-node dist/cli.js compare corpus/pairs/server-github@2025.4.8.json corpus/pairs/github-mcp-server@2.4.2.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare corpus/pairs/playwright-mcp@0.0.71.json corpus/pairs/playwright-mcp@0.0.72.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare corpus/pairs/chrome-devtools-mcp@1.7.0.json corpus/pairs/chrome-devtools-mcp@1.8.0.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare corpus/pairs/server-github@2025.4.8.json corpus/pairs/github-mcp-server@2.4.2.json
 ```
 
 Those compares also report `LAUNCH_PROFILE_CHANGED` as `review`, because the pinned launch command includes the package version or a different binary. Default CI still fails on the breaking tool and schema findings.
