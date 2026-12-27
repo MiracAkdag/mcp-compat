@@ -1,6 +1,6 @@
 {
   "name": "mcp-catalog-compat",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "MCP tools/list breaking-change checker. Snapshot a tool catalog and fail CI when yesterday's callers cannot call today's tools.",
   "type": "module",
   "license": "MIT",
@@ -13,8 +13,8 @@
     }
   },
   "bin": {
-    "mcp-catalog-compat": "./dist/cli.js",
-    "mcp-compat": "./dist/cli.js"
+    "mcp-catalog-compat": "dist/cli.js",
+    "mcp-compat": "dist/cli.js"
   },
   "publishConfig": {
     "access": "public"
@@ -60,7 +60,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/MiracAkdag/mcp-compat.git"
+    "url": "git+https://github.com/MiracAkdag/mcp-compat.git"
   },
   "devDependencies": {
     "@types/node": "^24.3.0",

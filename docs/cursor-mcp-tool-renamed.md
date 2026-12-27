@@ -26,7 +26,7 @@ The same check applies to any server whose `tools/list` dropped a name Cursor al
 - two tools that rewrite to the same name are `breaking`
 
 ```bash
-npx mcp-catalog-compat host baseline.json candidate.json --host cursor --server-key playwright
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat host baseline.json candidate.json --host cursor --server-key playwright
 ```
 
 `files.read` and `files_read` can collide after the dot rewrite. That collision is `HOST_NAME_COLLISION`. The 60-character budget is forum-sourced, not a full Cursor emulator. Details are in [host.md](host.md).

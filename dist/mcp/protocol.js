@@ -1,5 +1,5 @@
 export const CLIENT_NAME = "mcp-catalog-compat";
-export const CLIENT_VERSION = "0.3.1";
+export const CLIENT_VERSION = "0.3.2";
 export const MODERN_PROTOCOL_VERSION = "2026-07-28";
 export const LEGACY_PROTOCOL_VERSION = "2025-11-25";
 export const SUPPORTED_PROTOCOL_VERSIONS = [

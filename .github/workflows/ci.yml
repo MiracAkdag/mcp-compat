@@ -17,10 +17,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
-      - run: npm install
+      - run: npm ci
       - run: npm run check
       - run: npm run build
       - run: node dist/cli.js demo
+      - name: Packed CLI runs from a clean directory
+        shell: bash
+        run: |
+          pack="$(npm pack --silent)"
+          tmp="$(mktemp -d)"
+          cd "$tmp"
+          npm install "$GITHUB_WORKSPACE/$pack"
+          ./node_modules/.bin/mcp-catalog-compat demo
+          ./node_modules/.bin/mcp-catalog-compat compare examples/baseline.json examples/optional-add.json
+          set +e
+          ./node_modules/.bin/mcp-catalog-compat demo breaking
+          breaking_demo=$?
+          ./node_modules/.bin/mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+          breaking_compare=$?
+          set -e
+          if [ "$breaking_demo" -ne 1 ] || [ "$breaking_compare" -ne 1 ]; then
+            echo "expected demo breaking and bundled compare to exit 1, got $breaking_demo and $breaking_compare"
+            exit 1
+          fi
       - run: node dist/cli.js compare examples/baseline.json examples/compatible.json
       - run: node dist/cli.js compare examples/baseline.json examples/optional-add.json
       - run: node dist/cli.js snapshot -- node test/fixtures/modern-stdio.mjs
@@ -57,5 +76,42 @@ jobs:
           set -e
           if [ "$status" -ne 2 ]; then
             echo "expected exit 2, got $status"
+            exit 1
+          fi
+      - name: Publish manifest keeps CLI bins
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        shell: bash
+        run: |
+          out="$(npm publish --dry-run --access public 2>&1)"
+          printf '%s\n' "$out"
+          if printf '%s\n' "$out" | grep -q 'was invalid and removed'; then
+            echo "npm publish would strip a bin entry"
+            exit 1
+          fi
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          baseline: examples/demo/mcp-tools.json
+          command: node examples/demo/server-a.mjs
+          fail-on: breaking
+      - name: Breaking demo server must fail the Action
+        shell: bash
+        env:
+          INPUT_BASELINE: examples/demo/mcp-tools.json
+          INPUT_COMMAND: node examples/demo/server-b.mjs
+          INPUT_FAIL_ON: breaking
+          INPUT_VERSION: "0.3.2"
+          GITHUB_ACTION_PATH: ${{ github.workspace }}
+        run: |
+          set +e
+          node action/run.mjs
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then
+            echo "expected breaking Action check to exit 1, got $status"
             exit 1
           fi

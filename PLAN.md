@@ -23,10 +23,10 @@ Searchers do not type `mcp-compat`. They type `MCP breaking change`, `tools/list
 
 ## Current position
 
-0.3 is the first public product. The GitHub Action and `npx --package=github:MiracAkdag/mcp-compat` can run without the npm registry. npm publish of `mcp-catalog-compat` still needs a registry login on the publishing machine.
+0.3 is the first public product. The GitHub Action and `npx --package=github:MiracAkdag/mcp-compat` run without cloning. The public CLI name is `mcp-catalog-compat`.
 
-- npm and CLI identity `mcp-catalog-compat`
-- GitHub repository `MiracAkdag/mcp-compat`, release tag `v0.3.1`
+- CLI identity `mcp-catalog-compat`
+- GitHub repository `MiracAkdag/mcp-compat`, release tag `v0.3.2`
 - `compare`, `snapshot`, `check`, `update`, `host`, `behavior`
 - dual-era stdio and Streamable HTTP, pagination including an empty-string cursor
 - lockfile `mcp-catalog-compat.lock.v1` with launch profile and auth-context names
@@ -38,7 +38,7 @@ Capture lists `tools/list` twice and fails when the two listings disagree.
 
 Unscoped npm `mcp-compat` remains unpublished on purpose: `mcpcompat` already exists, and npm treats punctuation-only variants as the same name. GitHub `mcp-compat` already names several unrelated tools, including a 185-star bundle checker and a PyPI package that does this same job.
 
-v1 is done when a stranger can break a required field and get a red check without cloning. That loop is `mcp-catalog-compat demo`, then `check` against a committed baseline. The GitHub Action builds the tagged checkout so CI does not wait on npm.
+v1 is done when a stranger can break a required field and get a red check without cloning. That loop is `mcp-catalog-compat demo`, then `check` against a committed baseline. The GitHub Action builds the tagged checkout.
 
 ## Product
 
@@ -49,12 +49,12 @@ The engine answers one question with evidence:
 The first public command is not a library demo. It is the failing `tools/list` check, then the same check against a live server:
 
 ```bash
-npx mcp-catalog-compat compare examples/baseline.json examples/breaking.json
-npx mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
-npx mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat check mcp-tools.json -- node server.js
 ```
 
-`mcp-catalog-compat` is the planned npm and CLI identity. Unscoped names `mcp-call-compat`, `mcp-caller-compat`, and `mcp-catalog-compat` returned 404 on 27 Dec 2026; 404 is unused, not a publish guarantee. The GitHub slug can stay `mcp-compat`. The npm and `npx` identity cannot.
+`mcp-catalog-compat` is the CLI identity. Unscoped `mcp-compat` is a crowded GitHub and package name. The GitHub slug can stay `mcp-compat`. Public commands use the GitHub package form above.
 
 Later commands keep the same verdicts:
 
@@ -161,7 +161,7 @@ This is the first public product. 0.3 has the Action, `update`, the README first
 - Installable name `mcp-catalog-compat`, `bin`, zero runtime deps, `examples/` in the package.
 - README first screen: failing output, one `npx` command, one live `check`. Source install stays below. Keep the "what this is not" section.
 - npm keywords in query language. GitHub description and topics use the same search language.
-- Changelog names user-visible verdicts. Tagged release `v0.3.1`.
+- Changelog names user-visible verdicts. Tagged release `v0.3.2`.
 - Stable rule ids on every finding. Compatibility matrix, including `review`.
 - Issue template that requires baseline JSON, candidate JSON or a server command, expected verdict, and actual verdict.
 - Thin GitHub Action: committed baseline, start or point at the PR server, fail on `breaking`, print path and fix. Job summary. `pull_request`, never `pull_request_target`. Node 24. Fork PRs do not get write comments and do not receive repository secrets. Untrusted tool names are escaped so they cannot inject workflow commands.

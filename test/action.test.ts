@@ -182,7 +182,7 @@ describe("action check invocation", () => {
       }),
     ).toEqual({
       command: "npx",
-      prefixArgs: ["--yes", "mcp-catalog-compat@0.2.0"],
+      prefixArgs: ["--yes", "--package=github:MiracAkdag/mcp-compat#v0.2.0", "mcp-catalog-compat"],
       source: "npx",
     });
   });

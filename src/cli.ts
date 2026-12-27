@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BehaviorError, runBehaviorCheck } from "./behavior.js";
 import { compareTools, worstSeverity } from "./compat/tools.js";
@@ -25,6 +25,7 @@ const HELP = `${CLI_NAME} — can yesterday's MCP clients still call today's too
 Usage:
   ${CLI_NAME} demo [breaking|optional-add|description-only] [options]
   ${CLI_NAME} compare <baseline.json> <candidate.json> [options]
+  ${CLI_NAME} compare examples/baseline.json examples/breaking.json
   ${CLI_NAME} snapshot [options] -- <command> [args...]
   ${CLI_NAME} snapshot --http <url> [options]
   ${CLI_NAME} check <baseline.json> [options] -- <command> [args...]
@@ -123,6 +124,19 @@ function bundledExample(name: string): string {
   throw new LoadError(`Bundled example ${name} is missing. Reinstall mcp-catalog-compat.`);
 }
 
+/** Resolve cwd files first, then bundled examples/ fixtures from any directory. */
+export function resolveCatalogPath(path: string): string {
+  if (existsSync(path)) return path;
+  const normalized = path.replaceAll("\\", "/");
+  const match = /(?:^|\/)examples\/([^/]+\.json)$/.exec(normalized);
+  if (!match) return path;
+  try {
+    return bundledExample(match[1] ?? basename(path));
+  } catch {
+    return path;
+  }
+}
+
 function runDemo(args: string[]): number {
   const options = readCompareOptions(args);
   if (typeof options === "number") return options;
@@ -176,8 +190,8 @@ function runCompare(args: string[]): number {
     return 2;
   }
 
-  const baseline = loadCatalogFile(files[0]!);
-  const candidate = loadCatalogFile(files[1]!);
+  const baseline = loadCatalogFile(resolveCatalogPath(files[0]!));
+  const candidate = loadCatalogFile(resolveCatalogPath(files[1]!));
   return emitCompare(baseline.tools, candidate.tools, options, files[0], compareCaptureContext(baseline, candidate));
 }
 
@@ -259,8 +273,10 @@ function runHost(args: string[]): number {
 
   const hostFlag = readFlag(args, "--host");
   const serverKeyFlag = readFlag(args, "--server-key");
-  const baselineHost = tryLoadHostFile(files[0]!);
-  const candidateHost = tryLoadHostFile(files[1]!);
+  const baselinePath = resolveCatalogPath(files[0]!);
+  const candidatePath = resolveCatalogPath(files[1]!);
+  const baselineHost = tryLoadHostFile(baselinePath);
+  const candidateHost = tryLoadHostFile(candidatePath);
 
   const host = (hostFlag ?? baselineHost?.host ?? candidateHost?.host) as HostId | undefined;
   const serverKey = serverKeyFlag ?? baselineHost?.serverKey ?? candidateHost?.serverKey;
@@ -273,8 +289,8 @@ function runHost(args: string[]): number {
     return 2;
   }
 
-  const baselineTools = baselineHost?.tools ?? loadToolsFile(files[0]!);
-  const candidateTools = candidateHost?.tools ?? loadToolsFile(files[1]!);
+  const baselineTools = baselineHost?.tools ?? loadToolsFile(baselinePath);
+  const candidateTools = candidateHost?.tools ?? loadToolsFile(candidatePath);
   const assembledBaseline = assembleHostCatalog({ host, serverKey, tools: baselineTools });
   const assembledCandidate = assembleHostCatalog({ host, serverKey, tools: candidateTools });
   const compared = compareTools(assembledBaseline.tools, assembledCandidate.tools, {

@@ -1,6 +1,9 @@
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { main } from "../src/cli.js";
+import { main, resolveCatalogPath } from "../src/cli.js";
 
 function example(name: string): string {
   return fileURLToPath(new URL(`../examples/${name}`, import.meta.url));
@@ -27,6 +30,14 @@ describe("compare CLI", () => {
     expect(result.stdout).toMatch(/update/);
     expect(result.stdout).toMatch(/host/);
     expect(result.stdout).toMatch(/behavior/);
+  });
+
+  it("resolves bundled examples/ fixtures when the working directory has no copy", () => {
+    const missingRoot = mkdtempSync(join(tmpdir(), "mcp-compat-examples-"));
+    const resolved = resolveCatalogPath(join(missingRoot, "examples", "breaking.json"));
+    expect(existsSync(resolved)).toBe(true);
+    expect(resolved.replaceAll("\\", "/")).toMatch(/\/examples\/breaking\.json$/);
+    expect(resolveCatalogPath(join(missingRoot, "missing.json"))).toBe(join(missingRoot, "missing.json"));
   });
 
   it("runs the bundled demo split without needing fixture paths", async () => {

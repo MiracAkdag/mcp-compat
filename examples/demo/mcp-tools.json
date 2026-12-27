@@ -1,0 +1,82 @@
+{
+  "cache": {
+    "cacheScope": "private",
+    "ttlMs": 0
+  },
+  "era": "modern",
+  "format": "mcp-catalog-compat.lock.v1",
+  "hash": "1a038fd655d356178d300573b2f50bc227a73184d3e0f411585511f847b60ea6",
+  "launch": {
+    "args": [
+      "examples/demo/server-a.mjs"
+    ],
+    "command": "node",
+    "transport": "stdio"
+  },
+  "pagination": {
+    "complete": true,
+    "pages": 1
+  },
+  "protocolVersion": "2026-07-28",
+  "serverInfo": {
+    "name": "demo-notes-a",
+    "version": "1.0.0"
+  },
+  "tools": [
+    {
+      "description": "List notebooks.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "name": "list_notebooks"
+    },
+    {
+      "description": "Search notes in a workspace.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "plain",
+              "markdown"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "search_notes",
+      "outputSchema": {
+        "properties": {
+          "hits": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hits",
+          "total"
+        ],
+        "type": "object"
+      }
+    }
+  ]
+}

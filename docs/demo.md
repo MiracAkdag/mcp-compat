@@ -2,14 +2,14 @@
 
 This page records the CLI output from the bundled fixtures and the three-commit demo servers. Capture lists tools. It does not call them.
 
-Public commands use `mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
+Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. `compare examples/...` does the same. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
 
 ## Fixture split
 
 Optional add passes. Required add fails. Description rewrite is `review`.
 
 ```text
-$ npx mcp-catalog-compat compare examples/baseline.json examples/optional-add.json
+$ mcp-catalog-compat compare examples/baseline.json examples/optional-add.json
 mcp-catalog-compat  2 baseline tools, 2 candidate tools
 0 breaking, 0 review, 2 compatible
 
@@ -22,7 +22,7 @@ COMPATIBLE OPTIONAL_PROPERTY_ADDED search_notes /tools/search_notes/inputSchema/
 Exit `0`.
 
 ```text
-$ npx mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+$ mcp-catalog-compat compare examples/baseline.json examples/breaking.json
 mcp-catalog-compat  2 baseline tools, 1 candidate tools
 4 breaking, 0 review, 0 compatible
 
@@ -41,7 +41,7 @@ BREAKING OUTPUT_REQUIRED_REMOVED search_notes /tools/search_notes/outputSchema/p
 Exit `1`.
 
 ```text
-$ npx mcp-catalog-compat compare examples/baseline.json examples/description-only.json
+$ mcp-catalog-compat compare examples/baseline.json examples/description-only.json
 mcp-catalog-compat  2 baseline tools, 2 candidate tools
 0 breaking, 2 review, 0 compatible
 

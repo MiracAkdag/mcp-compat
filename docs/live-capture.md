@@ -5,9 +5,9 @@
 The public CLI name is `mcp-catalog-compat`.
 
 ```bash
-npx mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
-npx mcp-catalog-compat snapshot --http https://example.com/mcp --out mcp-tools.json
-npx mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat snapshot --http https://example.com/mcp --out mcp-tools.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat check mcp-tools.json -- node server.js
 ```
 
 Capture the baseline locally and commit it. CI runs `check` against that file. See [ci.md](ci.md).

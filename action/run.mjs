@@ -105,14 +105,20 @@ export function resolveCliLaunch({
     }
   }
 
-  const version = (env.INPUT_VERSION ?? "0.3.1").trim() || "0.3.1";
+  const version = (env.INPUT_VERSION ?? "0.3.2").trim() || "0.3.2";
   if (!VERSION_RE.test(version)) {
     throw new Error(`Invalid version input: ${version}`);
   }
+  const ref = /^[0-9]/.test(version) ? `v${version}` : version;
   const npx = resolveNpxLaunch({ platform, env, exists });
   return {
     command: npx.command,
-    prefixArgs: [...npx.prefixArgs, "--yes", `mcp-catalog-compat@${version}`],
+    prefixArgs: [
+      ...npx.prefixArgs,
+      "--yes",
+      `--package=github:MiracAkdag/mcp-compat#${ref}`,
+      "mcp-catalog-compat",
+    ],
     source: "npx",
   };
 }

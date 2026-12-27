@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Git and GitHub installs need a build because dist/ is not committed.
+ * Rebuild when installing from a git checkout that still has TypeScript sources.
  * Published npm tarballs already contain dist/ and omit src/, so this is a no-op there.
  */
 import { existsSync } from "node:fs";

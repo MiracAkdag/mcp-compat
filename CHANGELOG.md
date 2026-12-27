@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+
+- Public commands use the GitHub install form `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat`.
+- `compare examples/...` resolves the fixtures bundled with the package from any working directory.
+- The GitHub Action falls back to that same GitHub package when the tagged checkout cannot build `dist/cli.js`.
+- This repository runs the Action against the bundled demo servers: unchanged catalog passes, breaking catalog fails.
+- Live capture tests allow more time on a loaded Windows machine.
+
 ## 0.3.1
 
 - `demo` runs the bundled optional-add / breaking / description-only fixtures from any working directory.

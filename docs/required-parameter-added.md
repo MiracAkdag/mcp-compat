@@ -5,7 +5,7 @@ Yesterday's MCP caller omits a field the old schema marked optional, or never se
 `mcp-catalog-compat` reports that change as `REQUIRED_ADDED`. Default CI fails.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat demo breaking
 ```
 
 The bundled fixture adds required `workspace` on `search_notes`:
@@ -19,7 +19,7 @@ BREAKING REQUIRED_ADDED search_notes /tools/search_notes/inputSchema/properties/
 An optional add is the opposite verdict. Adding `cursor` and raising `limit` stays compatible:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo optional-add
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat demo optional-add
 ```
 
 Real catalogs show the same split.
