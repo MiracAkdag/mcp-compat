@@ -20,6 +20,7 @@ jobs:
       - run: npm install
       - run: npm run check
       - run: npm run build
+      - run: node dist/cli.js demo
       - run: node dist/cli.js compare examples/baseline.json examples/compatible.json
       - run: node dist/cli.js compare examples/baseline.json examples/optional-add.json
       - run: node dist/cli.js snapshot -- node test/fixtures/modern-stdio.mjs

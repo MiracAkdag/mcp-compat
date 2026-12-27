@@ -5,9 +5,7 @@ Searchers usually arrive here after an MCP client failed with no type error: a t
 `mcp-catalog-compat` asks one question: given the catalog a client used yesterday, can that client still call the catalog the server exposes today?
 
 ```bash
-npx mcp-catalog-compat compare examples/baseline.json examples/breaking.json
-npx mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
-npx mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo breaking
 ```
 
 The GitHub repository is `MiracAkdag/mcp-compat`. The npm and `npx` name is `mcp-catalog-compat`.
@@ -46,9 +44,7 @@ A raw `tools/list` diff treats every edit as equal. MCP callers do not.
 That split is the product:
 
 ```bash
-npx mcp-catalog-compat compare examples/baseline.json examples/optional-add.json
-npx mcp-catalog-compat compare examples/baseline.json examples/breaking.json
-npx mcp-catalog-compat compare examples/baseline.json examples/description-only.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo
 ```
 
 Optional add passes. Required add fails. Description rewrite is `review`. Default CI fails only on `breaking`. Use `--fail-on review` to gate description drift.
@@ -83,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.0
+      - uses: MiracAkdag/mcp-compat@v0.3.1
         with:
           baseline: mcp-tools.json
           command: node server.js

@@ -11,7 +11,7 @@
 #
 # After copying:
 #   1. Delete the `if: ${{ false }}` guard so the job actually runs.
-#   2. Pin `uses:` to `v0.3.0` or a commit SHA of MiracAkdag/mcp-compat.
+#   2. Pin `uses:` to `v0.3.1` or a commit SHA of MiracAkdag/mcp-compat.
 #   3. Set `command` for a stdio server, or `url` for Streamable HTTP.
 #   4. Keep `permissions.contents: read`. `pull-requests: write` is only for
 #      comments on same-repository PRs. Fork PRs get a job summary only, and
@@ -38,16 +38,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - uses: MiracAkdag/mcp-compat@v0.3.0
+      - uses: MiracAkdag/mcp-compat@v0.3.1
         with:
           baseline: mcp-tools.json
           command: node server.js
           fail-on: breaking
-          version: latest
+          version: 0.3.1
           working-directory: .
       # Streamable HTTP instead of stdio:
       # - run: node server.js &
-      # - uses: MiracAkdag/mcp-compat@v0.3.0
+      # - uses: MiracAkdag/mcp-compat@v0.3.1
       #   with:
       #     baseline: mcp-tools.json
       #     url: http://127.0.0.1:3000/mcp

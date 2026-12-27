@@ -17,15 +17,28 @@ describe("compare CLI", () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it("prints help that mentions snapshot, check, update, host, and behavior", async () => {
+  it("prints help that mentions demo, snapshot, check, update, host, and behavior", async () => {
     const result = await runCli(["--help"]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/mcp-catalog-compat/);
+    expect(result.stdout).toMatch(/demo/);
     expect(result.stdout).toMatch(/snapshot/);
     expect(result.stdout).toMatch(/check/);
     expect(result.stdout).toMatch(/update/);
     expect(result.stdout).toMatch(/host/);
     expect(result.stdout).toMatch(/behavior/);
+  });
+
+  it("runs the bundled demo split without needing fixture paths", async () => {
+    const split = await runCli(["demo"]);
+    expect(split.status, split.stdout + split.stderr).toBe(0);
+    expect(split.stdout).toMatch(/optional-add/);
+    expect(split.stdout).toMatch(/REQUIRED_ADDED/);
+    expect(split.stdout).toMatch(/DESCRIPTION_CHANGED/);
+    expect(split.stdout).toMatch(/Demo split matched/);
+
+    const breaking = await runCli(["demo", "breaking"]);
+    expect(breaking.status, breaking.stdout + breaking.stderr).toBe(1);
   });
 
   it("refuses to write a snapshot when CI is set", async () => {

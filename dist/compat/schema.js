@@ -1,0 +1,766 @@
+import { sortKeys } from "../canonical.js";
+const ANNOTATIONS = new Set([
+    "title",
+    "description",
+    "examples",
+    "default",
+    "$comment",
+    "$schema",
+    "$id",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+]);
+const KNOWN_STRING_FORMATS = new Set([
+    "date-time",
+    "date",
+    "time",
+    "duration",
+    "email",
+    "idn-email",
+    "hostname",
+    "idn-hostname",
+    "ipv4",
+    "ipv6",
+    "uri",
+    "uri-reference",
+    "iri",
+    "iri-reference",
+    "uuid",
+    "uri-template",
+    "json-pointer",
+    "relative-json-pointer",
+    "regex",
+]);
+const LOCAL_DEF_REF = /^#\/(\$defs|definitions)\/([^/]+)$/;
+export function compareSchema(baseline, candidate, direction, tool, path, findings) {
+    const ctx = { direction, tool, findings };
+    const oldRoot = normalize(baseline);
+    const newRoot = normalize(candidate);
+    const oldPrepared = prepareSchema(oldRoot, path);
+    const newPrepared = prepareSchema(newRoot, path);
+    reportUnprovenRefs(oldRoot, newRoot, oldPrepared, newPrepared, path, ctx);
+    walk(oldPrepared.schema, newPrepared.schema, path, ctx);
+}
+function normalize(schema) {
+    if (schema === undefined)
+        return {};
+    return schema;
+}
+function walk(baseline, candidate, path, ctx) {
+    if (baseline === true && candidate === true)
+        return;
+    if (baseline === false && candidate === false)
+        return;
+    if (candidate === false && baseline !== false) {
+        push(ctx, "breaking", "SCHEMA_NOW_REJECTS_ALL", path, "The candidate schema rejects every value.");
+        return;
+    }
+    if (baseline === false && candidate !== false) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "breaking", "SCHEMA_NOW_ACCEPTS_VALUES", path, "The baseline rejected every value and the candidate does not.");
+        return;
+    }
+    if (baseline === true || candidate === true) {
+        if (baseline === true && candidate !== true) {
+            push(ctx, "breaking", "SCHEMA_NARROWED_FROM_TRUE", path, "The baseline accepted every value; the candidate adds constraints.");
+        }
+        else if (candidate === true && baseline !== true) {
+            push(ctx, ctx.direction === "input" ? "compatible" : "review", "SCHEMA_WIDENED_TO_TRUE", path, "The candidate accepts every value.");
+        }
+        return;
+    }
+    const oldSchema = baseline;
+    const newSchema = candidate;
+    compareType(oldSchema, newSchema, path, ctx);
+    compareEnum(oldSchema, newSchema, path, ctx);
+    compareConst(oldSchema, newSchema, path, ctx);
+    compareNumberBounds(oldSchema, newSchema, path, ctx);
+    compareStringBounds(oldSchema, newSchema, path, ctx);
+    compareFormat(oldSchema, newSchema, path, ctx);
+    compareArray(oldSchema, newSchema, path, ctx);
+    compareObject(oldSchema, newSchema, path, ctx);
+    compareComposition(oldSchema, newSchema, path, ctx);
+    compareUnknownKeywords(oldSchema, newSchema, path, ctx);
+}
+function compareType(baseline, candidate, path, ctx) {
+    const oldTypes = typeSet(baseline.type);
+    const newTypes = typeSet(candidate.type);
+    if (!oldTypes && !newTypes)
+        return;
+    if (!oldTypes && newTypes) {
+        push(ctx, "breaking", "TYPE_ADDED", path, `Candidate now requires type ${formatTypes(newTypes)}.`);
+        return;
+    }
+    if (oldTypes && !newTypes) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "TYPE_REMOVED", path, "Candidate no longer declares a type.");
+        return;
+    }
+    if (!oldTypes || !newTypes)
+        return;
+    const missing = [...oldTypes].filter((type) => !covers(newTypes, type));
+    if (missing.length > 0) {
+        push(ctx, "breaking", "TYPE_NARROWED", path, `Candidate no longer accepts ${formatTypes(new Set(missing))}.`);
+    }
+    const added = [...newTypes].filter((type) => !covers(oldTypes, type));
+    if (added.length > 0 && missing.length === 0) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "TYPE_WIDENED", path, `Candidate also accepts ${formatTypes(new Set(added))}.`);
+    }
+}
+function compareEnum(baseline, candidate, path, ctx) {
+    const oldEnum = asArray(baseline.enum);
+    const newEnum = asArray(candidate.enum);
+    if (!oldEnum && !newEnum)
+        return;
+    if (!oldEnum && newEnum) {
+        push(ctx, "breaking", "ENUM_ADDED", path, "Candidate now restricts values to an enum.");
+        return;
+    }
+    if (oldEnum && !newEnum) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "ENUM_REMOVED", path, "Candidate no longer restricts values to the previous enum.");
+        return;
+    }
+    if (!oldEnum || !newEnum)
+        return;
+    const removed = oldEnum.filter((value) => !newEnum.some((item) => sameJson(item, value)));
+    const added = newEnum.filter((value) => !oldEnum.some((item) => sameJson(item, value)));
+    if (removed.length > 0) {
+        push(ctx, "breaking", "ENUM_NARROWED", path, `Candidate rejects previously accepted values: ${removed.map(shortJson).join(", ")}.`);
+    }
+    if (added.length > 0 && removed.length === 0) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "ENUM_WIDENED", path, `Candidate accepts additional values: ${added.map(shortJson).join(", ")}.`);
+    }
+}
+function compareConst(baseline, candidate, path, ctx) {
+    const hasOld = "const" in baseline;
+    const hasNew = "const" in candidate;
+    if (!hasOld && !hasNew)
+        return;
+    if (!hasOld && hasNew) {
+        push(ctx, "breaking", "CONST_ADDED", path, `Candidate now requires const ${shortJson(candidate.const)}.`);
+        return;
+    }
+    if (hasOld && !hasNew) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "CONST_REMOVED", path, "Candidate no longer requires the previous const value.");
+        return;
+    }
+    if (!sameJson(baseline.const, candidate.const)) {
+        push(ctx, "breaking", "CONST_CHANGED", path, `Const changed from ${shortJson(baseline.const)} to ${shortJson(candidate.const)}.`);
+    }
+}
+function compareNumberBounds(baseline, candidate, path, ctx) {
+    compareMin(baseline, candidate, path, ctx, "minimum", "exclusiveMinimum");
+    compareMax(baseline, candidate, path, ctx, "maximum", "exclusiveMaximum");
+}
+function compareMin(baseline, candidate, path, ctx, minKey, exclusiveKey) {
+    const oldBound = numericBound(baseline, minKey, exclusiveKey, "min");
+    const newBound = numericBound(candidate, minKey, exclusiveKey, "min");
+    if (oldBound === undefined && newBound === undefined)
+        return;
+    if (oldBound === undefined && newBound !== undefined) {
+        push(ctx, "breaking", "MINIMUM_ADDED", path, `Candidate adds a lower bound of ${newBound.label}.`);
+        return;
+    }
+    if (oldBound !== undefined && newBound === undefined) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "MINIMUM_REMOVED", path, "Candidate removes the previous lower bound.");
+        return;
+    }
+    if (!oldBound || !newBound)
+        return;
+    if (newBound.value > oldBound.value || (newBound.value === oldBound.value && newBound.exclusive && !oldBound.exclusive)) {
+        push(ctx, "breaking", "MINIMUM_RAISED", path, `Lower bound moved from ${oldBound.label} to ${newBound.label}.`);
+    }
+    else if (newBound.value < oldBound.value || (newBound.value === oldBound.value && !newBound.exclusive && oldBound.exclusive)) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "MINIMUM_LOWERED", path, `Lower bound moved from ${oldBound.label} to ${newBound.label}.`);
+    }
+}
+function compareMax(baseline, candidate, path, ctx, maxKey, exclusiveKey) {
+    const oldBound = numericBound(baseline, maxKey, exclusiveKey, "max");
+    const newBound = numericBound(candidate, maxKey, exclusiveKey, "max");
+    if (oldBound === undefined && newBound === undefined)
+        return;
+    if (oldBound === undefined && newBound !== undefined) {
+        push(ctx, "breaking", "MAXIMUM_ADDED", path, `Candidate adds an upper bound of ${newBound.label}.`);
+        return;
+    }
+    if (oldBound !== undefined && newBound === undefined) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "MAXIMUM_REMOVED", path, "Candidate removes the previous upper bound.");
+        return;
+    }
+    if (!oldBound || !newBound)
+        return;
+    if (newBound.value < oldBound.value || (newBound.value === oldBound.value && newBound.exclusive && !oldBound.exclusive)) {
+        push(ctx, "breaking", "MAXIMUM_LOWERED", path, `Upper bound moved from ${oldBound.label} to ${newBound.label}.`);
+    }
+    else if (newBound.value > oldBound.value || (newBound.value === oldBound.value && !newBound.exclusive && oldBound.exclusive)) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "MAXIMUM_RAISED", path, `Upper bound moved from ${oldBound.label} to ${newBound.label}.`);
+    }
+}
+function compareStringBounds(baseline, candidate, path, ctx) {
+    compareLen(baseline, candidate, path, ctx, "minLength", "min");
+    compareLen(baseline, candidate, path, ctx, "maxLength", "max");
+    compareLen(baseline, candidate, path, ctx, "minItems", "min");
+    compareLen(baseline, candidate, path, ctx, "maxItems", "max");
+    const oldPattern = typeof baseline.pattern === "string" ? baseline.pattern : undefined;
+    const newPattern = typeof candidate.pattern === "string" ? candidate.pattern : undefined;
+    if (oldPattern === undefined && newPattern !== undefined) {
+        push(ctx, "breaking", "PATTERN_ADDED", path, `Candidate adds pattern ${newPattern}.`);
+    }
+    else if (oldPattern !== undefined && newPattern === undefined) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", "PATTERN_REMOVED", path, "Candidate removes the previous pattern.");
+    }
+    else if (oldPattern !== undefined && newPattern !== undefined && oldPattern !== newPattern) {
+        push(ctx, "review", "PATTERN_CHANGED", path, "Pattern changed. Proving one regular language contains the other is out of scope, so this needs review.");
+    }
+}
+function compareFormat(baseline, candidate, path, ctx) {
+    const oldFormat = typeof baseline.format === "string" ? baseline.format : undefined;
+    const newFormat = typeof candidate.format === "string" ? candidate.format : undefined;
+    if (oldFormat === undefined && newFormat === undefined)
+        return;
+    if (oldFormat === newFormat)
+        return;
+    if (ctx.direction === "output") {
+        push(ctx, "review", oldFormat === undefined ? "FORMAT_ADDED" : newFormat === undefined ? "FORMAT_REMOVED" : "FORMAT_CHANGED", path, "Output format changed. Readers may validate the previous format guarantee, so this needs review.");
+        return;
+    }
+    if (oldFormat === undefined && newFormat !== undefined) {
+        if (KNOWN_STRING_FORMATS.has(newFormat)) {
+            push(ctx, "breaking", "FORMAT_ADDED", path, `Candidate adds format "${newFormat}", which is stricter than an unconstrained value.`);
+        }
+        else {
+            push(ctx, "review", "FORMAT_ADDED", path, `Candidate adds format "${newFormat}". The checker cannot name this format as a known stricter constraint.`);
+        }
+        return;
+    }
+    if (oldFormat !== undefined && newFormat === undefined) {
+        push(ctx, "compatible", "FORMAT_REMOVED", path, `Candidate removes format "${oldFormat}".`);
+        return;
+    }
+    push(ctx, "review", "FORMAT_CHANGED", path, `Format changed from "${oldFormat}" to "${newFormat}". The checker cannot prove the new format still accepts every previous value.`);
+}
+function compareLen(baseline, candidate, path, ctx, key, kind) {
+    const oldValue = typeof baseline[key] === "number" ? baseline[key] : undefined;
+    const newValue = typeof candidate[key] === "number" ? candidate[key] : undefined;
+    if (oldValue === undefined && newValue === undefined)
+        return;
+    const code = key.replace(/[A-Z]/g, (ch) => `_${ch}`).toUpperCase();
+    if (oldValue === undefined && newValue !== undefined) {
+        push(ctx, "breaking", `${code}_ADDED`, path, `Candidate adds ${key}: ${newValue}.`);
+        return;
+    }
+    if (oldValue !== undefined && newValue === undefined) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", `${code}_REMOVED`, path, `Candidate removes ${key}.`);
+        return;
+    }
+    if (oldValue === undefined || newValue === undefined)
+        return;
+    const narrowed = kind === "min" ? newValue > oldValue : newValue < oldValue;
+    const widened = kind === "min" ? newValue < oldValue : newValue > oldValue;
+    if (narrowed) {
+        push(ctx, "breaking", `${code}_NARROWED`, path, `${key} moved from ${oldValue} to ${newValue}.`);
+    }
+    else if (widened) {
+        push(ctx, ctx.direction === "input" ? "compatible" : "review", `${code}_WIDENED`, path, `${key} moved from ${oldValue} to ${newValue}.`);
+    }
+}
+function compareArray(baseline, candidate, path, ctx) {
+    if (!("items" in baseline) && !("items" in candidate))
+        return;
+    const oldItems = (baseline.items ?? true);
+    const newItems = (candidate.items ?? true);
+    walk(oldItems, newItems, `${path}/items`, ctx);
+}
+function compareObject(baseline, candidate, path, ctx) {
+    const oldProps = asRecord(baseline.properties);
+    const newProps = asRecord(candidate.properties);
+    const oldRequired = new Set(asStringArray(baseline.required));
+    const newRequired = new Set(asStringArray(candidate.required));
+    const names = new Set([...Object.keys(oldProps), ...Object.keys(newProps), ...oldRequired, ...newRequired]);
+    for (const name of names) {
+        const child = `${path}/properties/${escapePointer(name)}`;
+        const inOld = name in oldProps || oldRequired.has(name);
+        const inNew = name in newProps || newRequired.has(name);
+        if (inOld && !inNew) {
+            if (ctx.direction === "input") {
+                const closed = candidate.additionalProperties === false;
+                push(ctx, closed || oldRequired.has(name) ? "breaking" : "review", "PROPERTY_REMOVED", child, closed
+                    ? `Property "${name}" was removed and additionalProperties is false, so callers that still send it are rejected.`
+                    : `Property "${name}" was removed. Callers may still send it.`);
+            }
+            else if (oldRequired.has(name)) {
+                push(ctx, "breaking", "OUTPUT_REQUIRED_REMOVED", child, `Output no longer guarantees required field "${name}".`);
+            }
+            else {
+                push(ctx, "review", "OUTPUT_PROPERTY_REMOVED", child, `Optional output field "${name}" was removed.`);
+            }
+            continue;
+        }
+        if (!inOld && inNew) {
+            if (ctx.direction === "input" && newRequired.has(name)) {
+                push(ctx, "breaking", "REQUIRED_ADDED", child, `Property "${name}" is now required. Callers that omit it will fail.`, `Keep "${name}" optional, or ship a new tool name.`);
+            }
+            else {
+                push(ctx, "compatible", ctx.direction === "input" ? "OPTIONAL_PROPERTY_ADDED" : "OUTPUT_PROPERTY_ADDED", child, `Property "${name}" was added.`);
+            }
+            if (inNew && newProps[name] !== undefined) {
+                // new property schema is informational only
+            }
+            continue;
+        }
+        if (ctx.direction === "input" && !oldRequired.has(name) && newRequired.has(name)) {
+            push(ctx, "breaking", "REQUIRED_ADDED", child, `Property "${name}" changed from optional to required.`, `Keep "${name}" optional, or ship a new tool name.`);
+        }
+        if (ctx.direction === "input" && oldRequired.has(name) && !newRequired.has(name)) {
+            push(ctx, "compatible", "REQUIRED_REMOVED", child, `Property "${name}" is now optional.`);
+        }
+        if (ctx.direction === "output" && oldRequired.has(name) && !newRequired.has(name)) {
+            push(ctx, "breaking", "OUTPUT_REQUIRED_WEAKENED", `${path}/required`, `Output field "${name}" is no longer required.`);
+        }
+        if (ctx.direction === "output" && !oldRequired.has(name) && newRequired.has(name)) {
+            push(ctx, "compatible", "OUTPUT_REQUIRED_ADDED", `${path}/required`, `Output field "${name}" is now required.`);
+        }
+        if (oldProps[name] !== undefined || newProps[name] !== undefined) {
+            walk((oldProps[name] ?? true), (newProps[name] ?? true), child, ctx);
+        }
+    }
+    const oldAdditional = baseline.additionalProperties;
+    const newAdditional = candidate.additionalProperties;
+    if (oldAdditional !== false && newAdditional === false) {
+        push(ctx, ctx.direction === "input" ? "breaking" : "review", "ADDITIONAL_PROPERTIES_CLOSED", `${path}/additionalProperties`, "Candidate now rejects undeclared properties.");
+    }
+    else if (oldAdditional === false && newAdditional !== false) {
+        push(ctx, "compatible", "ADDITIONAL_PROPERTIES_OPENED", `${path}/additionalProperties`, "Candidate now accepts undeclared properties.");
+    }
+    else if (isSchema(oldAdditional) && isSchema(newAdditional) && oldAdditional !== true && newAdditional !== true) {
+        walk(oldAdditional, newAdditional, `${path}/additionalProperties`, ctx);
+    }
+}
+function compareComposition(baseline, candidate, path, ctx) {
+    compareBranchList(baseline, candidate, path, ctx, "anyOf");
+    compareBranchList(baseline, candidate, path, ctx, "allOf");
+    for (const key of ["oneOf", "not", "if", "then", "else"]) {
+        const oldHas = key in baseline;
+        const newHas = key in candidate;
+        if (!oldHas && !newHas)
+            continue;
+        if (!sameJson(baseline[key], candidate[key])) {
+            push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}`, `${key} changed. Compatibility for ${key} is not proven automatically.`);
+        }
+    }
+}
+function compareBranchList(baseline, candidate, path, ctx, key) {
+    const oldHas = key in baseline;
+    const newHas = key in candidate;
+    if (!oldHas && !newHas)
+        return;
+    if (sameJson(baseline[key], candidate[key]))
+        return;
+    const oldBranches = asArray(baseline[key]);
+    const newBranches = asArray(candidate[key]);
+    if (!oldHas || !newHas || !oldBranches || !newBranches) {
+        push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}`, `${key} changed and cannot be paired because one side is missing a comparable ${key} list.`);
+        return;
+    }
+    if (oldBranches.length !== newBranches.length) {
+        push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}`, `${key} branch counts differ (${oldBranches.length} vs ${newBranches.length}). Pairwise comparison requires the same number of branches.`);
+        return;
+    }
+    const oldSorted = sortBranches(oldBranches);
+    const newSorted = sortBranches(newBranches);
+    for (let index = 0; index < oldSorted.length; index += 1) {
+        const oldBranch = oldSorted[index];
+        const newBranch = newSorted[index];
+        if (!isSchema(oldBranch) || !isSchema(newBranch)) {
+            push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}/${index}`, `${key} branches are not comparable schemas after a stable sort.`);
+            return;
+        }
+        walk(oldBranch, newBranch, `${path}/${key}/${index}`, ctx);
+    }
+}
+function compareUnknownKeywords(baseline, candidate, path, ctx) {
+    const known = new Set([
+        ...ANNOTATIONS,
+        "type",
+        "enum",
+        "const",
+        "format",
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "items",
+        "minItems",
+        "maxItems",
+        "properties",
+        "required",
+        "additionalProperties",
+        "anyOf",
+        "oneOf",
+        "allOf",
+        "not",
+        "$ref",
+        "$defs",
+        "definitions",
+        "if",
+        "then",
+        "else",
+    ]);
+    const keys = new Set([...Object.keys(baseline), ...Object.keys(candidate)]);
+    for (const key of keys) {
+        if (known.has(key))
+            continue;
+        if (!sameJson(baseline[key], candidate[key])) {
+            push(ctx, "review", "UNKNOWN_KEYWORD_CHANGED", `${path}/${key}`, `Keyword "${key}" changed and is not part of the compatibility subset.`);
+        }
+    }
+}
+function prepareSchema(schema, path) {
+    const issues = [];
+    return { schema: inlineSchema(schema, schema, [], path, issues), issues };
+}
+function reportUnprovenRefs(oldRoot, newRoot, oldPrepared, newPrepared, path, ctx) {
+    if (sameJson(oldRoot, newRoot))
+        return;
+    const seen = new Set();
+    for (const issue of [...oldPrepared.issues, ...newPrepared.issues]) {
+        const key = `${issue.path}\0${issue.message}`;
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        push(ctx, "review", "COMPOSITION_CHANGED", issue.path, issue.message);
+    }
+    if ((oldPrepared.issues.length > 0 || newPrepared.issues.length > 0) &&
+        defsChanged(oldRoot, newRoot)) {
+        push(ctx, "review", "COMPOSITION_CHANGED", `${path}/$defs`, "A $ref could not be inlined, and $defs or definitions changed. Compatibility for that composition is not proven.");
+    }
+}
+function defsChanged(baseline, candidate) {
+    if (!isObjectSchema(baseline) || !isObjectSchema(candidate)) {
+        return !sameJson(baseline, candidate);
+    }
+    return !sameJson(baseline.$defs, candidate.$defs) || !sameJson(baseline.definitions, candidate.definitions);
+}
+function inlineSchema(schema, root, stack, path, issues) {
+    if (typeof schema === "boolean")
+        return schema;
+    if (!isObjectSchema(schema))
+        return schema;
+    let current = { ...schema };
+    if ("$ref" in current) {
+        const ref = current.$ref;
+        if (typeof ref !== "string") {
+            issues.push({
+                path: `${path}/$ref`,
+                message: "$ref is not a string. Compatibility for composition is not proven automatically.",
+            });
+        }
+        else {
+            const resolved = resolveLocalRef(ref, root, stack);
+            if (!resolved.ok) {
+                issues.push({ path: `${path}/$ref`, message: resolved.message });
+            }
+            else {
+                const siblings = { ...current };
+                delete siblings.$ref;
+                const inlinedTarget = inlineSchema(resolved.schema, root, [...stack, ref], path, issues);
+                const merged = mergeResolved(inlinedTarget, siblings);
+                if (typeof merged === "boolean")
+                    return merged;
+                current = merged;
+            }
+        }
+    }
+    return inlineChildren(current, root, stack, path, issues);
+}
+function mergeResolved(target, siblings) {
+    const siblingKeys = Object.keys(siblings);
+    if (siblingKeys.length === 0)
+        return target;
+    const assertionKeys = siblingKeys.filter((key) => !ANNOTATIONS.has(key));
+    if (assertionKeys.length === 0) {
+        if (target === true)
+            return { ...siblings };
+        if (target === false)
+            return false;
+        return { ...target, ...siblings };
+    }
+    if (target === true)
+        return { ...siblings };
+    if (target === false)
+        return false;
+    return { allOf: [target, siblings] };
+}
+function inlineChildren(schema, root, stack, path, issues) {
+    const next = { ...schema };
+    if (isObjectSchema(next.properties) || isRecord(next.properties)) {
+        const properties = asRecord(next.properties);
+        const inlinedProps = {};
+        for (const [name, value] of Object.entries(properties)) {
+            inlinedProps[name] = isSchema(value)
+                ? inlineSchema(value, root, stack, `${path}/properties/${escapePointer(name)}`, issues)
+                : value;
+        }
+        next.properties = inlinedProps;
+    }
+    for (const key of ["$defs", "definitions"]) {
+        if (!isRecord(next[key]))
+            continue;
+        const defs = asRecord(next[key]);
+        const inlinedDefs = {};
+        for (const [name, value] of Object.entries(defs)) {
+            inlinedDefs[name] = isSchema(value)
+                ? inlineSchema(value, root, stack, `${path}/${key}/${escapePointer(name)}`, issues)
+                : value;
+        }
+        next[key] = inlinedDefs;
+    }
+    if ("items" in next) {
+        next.items = inlineMaybeSchema(next.items, root, stack, `${path}/items`, issues);
+    }
+    if ("additionalProperties" in next && next.additionalProperties !== false) {
+        next.additionalProperties = inlineMaybeSchema(next.additionalProperties, root, stack, `${path}/additionalProperties`, issues);
+    }
+    for (const key of ["not", "if", "then", "else"]) {
+        if (key in next) {
+            next[key] = inlineMaybeSchema(next[key], root, stack, `${path}/${key}`, issues);
+        }
+    }
+    for (const key of ["anyOf", "oneOf", "allOf"]) {
+        const branches = asArray(next[key]);
+        if (!branches)
+            continue;
+        next[key] = branches.map((branch, index) => inlineMaybeSchema(branch, root, stack, `${path}/${key}/${index}`, issues));
+    }
+    return next;
+}
+function inlineMaybeSchema(value, root, stack, path, issues) {
+    if (Array.isArray(value)) {
+        return value.map((item, index) => inlineMaybeSchema(item, root, stack, `${path}/${index}`, issues));
+    }
+    if (isSchema(value))
+        return inlineSchema(value, root, stack, path, issues);
+    return value;
+}
+function resolveLocalRef(ref, root, stack) {
+    if (!ref.startsWith("#")) {
+        return {
+            ok: false,
+            message: `$ref ${ref} is remote. Compatibility for composition is not proven automatically.`,
+        };
+    }
+    const match = LOCAL_DEF_REF.exec(ref);
+    if (!match) {
+        return {
+            ok: false,
+            message: `$ref ${ref} is not a same-document #/$defs/Name or #/definitions/Name pointer, so it cannot be inlined.`,
+        };
+    }
+    if (stack.includes(ref)) {
+        return {
+            ok: false,
+            message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.`,
+        };
+    }
+    const containerName = match[1];
+    const rawName = match[2];
+    if (containerName === undefined || rawName === undefined) {
+        return {
+            ok: false,
+            message: `$ref ${ref} could not be resolved in this document.`,
+        };
+    }
+    const name = decodePointer(rawName);
+    if (!isObjectSchema(root)) {
+        return {
+            ok: false,
+            message: `$ref ${ref} could not be resolved in this document.`,
+        };
+    }
+    const container = root[containerName];
+    if (!isRecord(container) || !(name in container) || !isSchema(container[name])) {
+        return {
+            ok: false,
+            message: `$ref ${ref} could not be resolved in this document.`,
+        };
+    }
+    const target = container[name];
+    if (!isSchema(target)) {
+        return {
+            ok: false,
+            message: `$ref ${ref} could not be resolved in this document.`,
+        };
+    }
+    if (containsRef(target, ref) || refCycleFrom(target, root, [ref])) {
+        return {
+            ok: false,
+            message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.`,
+        };
+    }
+    return { ok: true, schema: target };
+}
+function refCycleFrom(schema, root, stack) {
+    if (!isObjectSchema(schema) && typeof schema !== "boolean")
+        return false;
+    const refs = collectRefs(schema);
+    for (const ref of refs) {
+        if (stack.includes(ref))
+            return true;
+        const match = LOCAL_DEF_REF.exec(ref);
+        if (!match || !isObjectSchema(root))
+            continue;
+        const containerName = match[1];
+        const rawName = match[2];
+        if (containerName === undefined || rawName === undefined)
+            continue;
+        const container = root[containerName];
+        if (!isRecord(container))
+            continue;
+        const target = container[decodePointer(rawName)];
+        if (!isSchema(target))
+            continue;
+        if (refCycleFrom(target, root, [...stack, ref]))
+            return true;
+    }
+    return false;
+}
+function containsRef(schema, ref) {
+    return collectRefs(schema).includes(ref);
+}
+function collectRefs(schema) {
+    const refs = [];
+    visitSchema(schema, (node) => {
+        if (typeof node.$ref === "string")
+            refs.push(node.$ref);
+    });
+    return refs;
+}
+function visitSchema(schema, visit) {
+    if (!isObjectSchema(schema))
+        return;
+    visit(schema);
+    const properties = asRecord(schema.properties);
+    for (const value of Object.values(properties)) {
+        if (isSchema(value))
+            visitSchema(value, visit);
+    }
+    for (const key of ["$defs", "definitions"]) {
+        const defs = asRecord(schema[key]);
+        for (const value of Object.values(defs)) {
+            if (isSchema(value))
+                visitSchema(value, visit);
+        }
+    }
+    if (isSchema(schema.items))
+        visitSchema(schema.items, visit);
+    if (Array.isArray(schema.items)) {
+        for (const item of schema.items) {
+            if (isSchema(item))
+                visitSchema(item, visit);
+        }
+    }
+    if (isSchema(schema.additionalProperties))
+        visitSchema(schema.additionalProperties, visit);
+    for (const key of ["not", "if", "then", "else"]) {
+        if (isSchema(schema[key]))
+            visitSchema(schema[key], visit);
+    }
+    for (const key of ["anyOf", "oneOf", "allOf"]) {
+        const branches = asArray(schema[key]);
+        if (!branches)
+            continue;
+        for (const branch of branches) {
+            if (isSchema(branch))
+                visitSchema(branch, visit);
+        }
+    }
+}
+function sortBranches(branches) {
+    return [...branches].sort((left, right) => canonicalKey(left).localeCompare(canonicalKey(right)));
+}
+function canonicalKey(value) {
+    return JSON.stringify(sortKeys(value));
+}
+function push(ctx, severity, code, path, message, fix) {
+    const finding = {
+        severity,
+        code,
+        tool: ctx.tool,
+        path,
+        message,
+    };
+    if (fix)
+        finding.fix = fix;
+    ctx.findings.push(finding);
+}
+function typeSet(value) {
+    if (typeof value === "string")
+        return new Set([value]);
+    if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+        return new Set(value);
+    }
+    return null;
+}
+function covers(types, type) {
+    if (types.has(type))
+        return true;
+    return type === "integer" && types.has("number");
+}
+function formatTypes(types) {
+    return [...types].sort().join(" | ");
+}
+function asArray(value) {
+    return Array.isArray(value) ? value : null;
+}
+function asRecord(value) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+        return value;
+    }
+    return {};
+}
+function asStringArray(value) {
+    return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+function isRecord(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function isObjectSchema(value) {
+    return isRecord(value);
+}
+function isSchema(value) {
+    return typeof value === "boolean" || isRecord(value);
+}
+function sameJson(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+}
+function shortJson(value) {
+    const text = JSON.stringify(value);
+    return text.length > 80 ? `${text.slice(0, 77)}...` : text;
+}
+function escapePointer(value) {
+    return value.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+function decodePointer(value) {
+    return value.replaceAll("~1", "/").replaceAll("~0", "~");
+}
+function numericBound(schema, inclusiveKey, exclusiveKey, kind) {
+    const exclusive = schema[exclusiveKey];
+    if (typeof exclusive === "number") {
+        return {
+            value: exclusive,
+            exclusive: true,
+            label: `${kind === "min" ? ">" : "<"} ${exclusive}`,
+        };
+    }
+    const inclusive = schema[inclusiveKey];
+    if (typeof inclusive === "number") {
+        return {
+            value: inclusive,
+            exclusive: false,
+            label: `${kind === "min" ? ">=" : "<="} ${inclusive}`,
+        };
+    }
+    return undefined;
+}

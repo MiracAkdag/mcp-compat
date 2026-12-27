@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.0
+      - uses: MiracAkdag/mcp-compat@v0.3.1
         with:
           baseline: mcp-tools.json
           command: node server.js

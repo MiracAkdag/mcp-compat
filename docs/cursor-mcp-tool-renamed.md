@@ -12,7 +12,7 @@ Two different breaks show up in search:
 Playwright MCP renamed `browser_run_code` to `browser_run_code_unsafe`. Cursor still has the old name in the previous catalog. That is a wire break:
 
 ```bash
-npx mcp-catalog-compat compare corpus/pairs/playwright-mcp@0.0.71.json corpus/pairs/playwright-mcp@0.0.72.json
+node dist/cli.js compare corpus/pairs/playwright-mcp@0.0.71.json corpus/pairs/playwright-mcp@0.0.72.json
 ```
 
 The same check applies to any server whose `tools/list` dropped a name Cursor already used. Snapshot the catalog Cursor used yesterday, then check today's server.

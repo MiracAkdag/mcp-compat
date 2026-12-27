@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { BehaviorError, runBehaviorCheck } from "./behavior.js";
 import { compareTools, worstSeverity } from "./compat/tools.js";
 import {
@@ -20,6 +23,7 @@ const CLI_NAME = "mcp-catalog-compat";
 const HELP = `${CLI_NAME} — can yesterday's MCP clients still call today's tools?
 
 Usage:
+  ${CLI_NAME} demo [breaking|optional-add|description-only] [options]
   ${CLI_NAME} compare <baseline.json> <candidate.json> [options]
   ${CLI_NAME} snapshot [options] -- <command> [args...]
   ${CLI_NAME} snapshot --http <url> [options]
@@ -75,6 +79,7 @@ export async function main(argv: string[]): Promise<number> {
 
   const command = args[0];
   try {
+    if (command === "demo") return runDemo(args.slice(1));
     if (command === "compare") return runCompare(args.slice(1));
     if (command === "snapshot") return await runSnapshot(args.slice(1));
     if (command === "check") return await runCheck(args.slice(1));
@@ -86,6 +91,79 @@ export async function main(argv: string[]): Promise<number> {
   } catch (error) {
     return writeFailure(error, args.includes("--verbose"));
   }
+}
+
+const DEMO_CASES = {
+  "optional-add": {
+    file: "optional-add.json",
+    failOn: "breaking" as const,
+    expectStatus: 0,
+    title: "optional add stays compatible",
+  },
+  breaking: {
+    file: "breaking.json",
+    failOn: "breaking" as const,
+    expectStatus: 1,
+    title: "required add, rename, enum shrink, and lost output guarantee fail",
+  },
+  "description-only": {
+    file: "description-only.json",
+    failOn: "breaking" as const,
+    expectStatus: 0,
+    title: "description rewrite stays review and does not fail default CI",
+  },
+} as const;
+
+function bundledExample(name: string): string {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [join(here, "..", "examples", name), join(here, "..", "..", "examples", name)];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new LoadError(`Bundled example ${name} is missing. Reinstall mcp-catalog-compat.`);
+}
+
+function runDemo(args: string[]): number {
+  const options = readCompareOptions(args);
+  if (typeof options === "number") return options;
+  const names = positional(args, new Set(["--fail-on"]));
+  if (names.length > 1) {
+    process.stderr.write("demo takes at most one fixture name: breaking, optional-add, or description-only.\n");
+    return 2;
+  }
+  const selected = names[0] ?? "";
+  if (selected && !(selected in DEMO_CASES)) {
+    process.stderr.write("demo fixture must be breaking, optional-add, or description-only.\n");
+    return 2;
+  }
+
+  const baseline = bundledExample("baseline.json");
+  if (selected) {
+    const fixture = DEMO_CASES[selected as keyof typeof DEMO_CASES];
+    return runCompare([baseline, bundledExample(fixture.file), ...args.filter((arg) => arg !== selected)]);
+  }
+
+  process.stdout.write(
+    `${CLI_NAME} demo — optional add passes, required add fails, description rewrite is review.\n\n`,
+  );
+  let matched = true;
+  for (const [name, fixture] of Object.entries(DEMO_CASES)) {
+    process.stdout.write(`== ${name}: ${fixture.title}\n`);
+    const status = runCompare([
+      baseline,
+      bundledExample(fixture.file),
+      "--fail-on",
+      fixture.failOn,
+    ]);
+    process.stdout.write(`exit ${status}\n\n`);
+    if (status !== fixture.expectStatus) matched = false;
+  }
+  process.stdout.write(
+    matched
+      ? "Demo split matched: optional-add 0, breaking 1, description-only 0.\n"
+      : "Demo split did not match the documented verdicts.\n",
+  );
+  return matched ? 0 : 1;
 }
 
 function runCompare(args: string[]): number {

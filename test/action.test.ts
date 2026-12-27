@@ -155,7 +155,7 @@ describe("action check invocation", () => {
     ]);
   });
 
-  it("prefers MCP_CATALOG_COMPAT_CLI, then local dist/cli.js, then npx", () => {
+  it("prefers MCP_CATALOG_COMPAT_CLI, then Action dist/cli.js, then cwd dist, then npx", () => {
     expect(
       resolveCliLaunch({
         env: { MCP_CATALOG_COMPAT_CLI: "dist/cli.js", INPUT_VERSION: "0.2.0" },
@@ -169,7 +169,7 @@ describe("action check invocation", () => {
         env: { INPUT_VERSION: "0.2.0" },
         cwd: "/repo",
         actionPath: "/action",
-        exists: (path) => String(path).replaceAll("\\", "/").endsWith("/repo/dist/cli.js"),
+        exists: (path) => String(path).replaceAll("\\", "/").endsWith("/action/dist/cli.js"),
       }),
     ).toMatchObject({ source: "local" });
 

@@ -96,15 +96,16 @@ export function resolveCliLaunch({
     return { command: parts[0], prefixArgs: parts.slice(1), source: "env" };
   }
 
-  const localCandidates = [resolve(cwd, "dist/cli.js")];
+  const localCandidates = [];
   if (actionPath) localCandidates.push(resolve(actionPath, "dist/cli.js"));
+  localCandidates.push(resolve(cwd, "dist/cli.js"));
   for (const candidate of localCandidates) {
     if (exists(candidate)) {
       return { command: process.execPath, prefixArgs: [candidate], source: "local" };
     }
   }
 
-  const version = (env.INPUT_VERSION ?? "latest").trim() || "latest";
+  const version = (env.INPUT_VERSION ?? "0.3.1").trim() || "0.3.1";
   if (!VERSION_RE.test(version)) {
     throw new Error(`Invalid version input: ${version}`);
   }

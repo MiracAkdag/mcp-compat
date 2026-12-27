@@ -2,7 +2,7 @@
 
 This page records the CLI output from the bundled fixtures and the three-commit demo servers. Capture lists tools. It does not call them.
 
-Public commands use `mcp-catalog-compat`. From a local build, replace that name with `node dist/cli.js`.
+Public commands use `mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
 
 ## Fixture split
 

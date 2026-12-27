@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- `demo` runs the bundled optional-add / breaking / description-only fixtures from any working directory.
+- The GitHub Action builds `dist/cli.js` from the tagged checkout, so `uses: MiracAkdag/mcp-compat@v0.3.1` does not need the npm registry.
+- Git installs run `prepare` and compile the CLI. The compiled `dist/` tree is also committed so a GitHub install still has a binary if install scripts are skipped. Published tarballs already contain `dist/` and skip that build.
+
 ## 0.3.0
 
 - Installable package and CLI name: `mcp-catalog-compat`. Public `npx` commands use that name. The GitHub repository stays `MiracAkdag/mcp-compat`.

@@ -1,6 +1,6 @@
 {
   "name": "mcp-catalog-compat",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MCP tools/list breaking-change checker. Snapshot a tool catalog and fail CI when yesterday's callers cannot call today's tools.",
   "type": "module",
   "license": "MIT",
@@ -23,6 +23,7 @@
     "dist",
     "examples",
     "docs",
+    "scripts/prepare.mjs",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -32,6 +33,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepare": "node scripts/prepare.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc -p tsconfig.json --noEmit && vitest run",

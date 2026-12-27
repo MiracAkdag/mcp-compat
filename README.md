@@ -20,13 +20,23 @@ BREAKING OUTPUT_REQUIRED_REMOVED search_notes /tools/search_notes/outputSchema/p
   Output no longer guarantees required field "total".
 ```
 
+Install-free from GitHub, from any directory:
+
 ```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo breaking
+```
+
+After the npm package is published, the same CLI is:
+
+```bash
+npx mcp-catalog-compat demo
 npx mcp-catalog-compat compare examples/baseline.json examples/breaking.json
 npx mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
 npx mcp-catalog-compat check mcp-tools.json -- node server.js
 ```
 
-The GitHub repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The npm package and CLI name are `mcp-catalog-compat`. Use that name with `npx`.
+The GitHub repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The npm package and CLI name are `mcp-catalog-compat`. `demo` uses the fixtures bundled with the package, so it does not need a clone.
 
 ## Directional split
 
@@ -39,9 +49,9 @@ This is a directional contract check. Input schemas are judged from the caller's
 | Only the tool description is rewritten | [`examples/description-only.json`](examples/description-only.json) | pass; the finding is `review` |
 
 ```bash
-npx mcp-catalog-compat compare examples/baseline.json examples/optional-add.json
-npx mcp-catalog-compat compare examples/baseline.json examples/breaking.json
-npx mcp-catalog-compat compare examples/baseline.json examples/description-only.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo optional-add
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.1 mcp-catalog-compat demo description-only
 ```
 
 `--fail-on review` fails the description rewrite. Default CI fails only on `breaking`. The full matrix, including rows that stay `review`, is in [docs/compatibility.md](docs/compatibility.md). Search-oriented notes on `tools/list` breaks live in [docs/breaking-changes.md](docs/breaking-changes.md).
@@ -58,14 +68,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.0
+      - uses: MiracAkdag/mcp-compat@v0.3.1
         with:
           baseline: mcp-tools.json
           command: node server.js
           fail-on: breaking
 ```
 
-Use `command` for a stdio server, or `url` for Streamable HTTP. Trigger the workflow with `pull_request`. See [docs/ci.md](docs/ci.md) for the committed-baseline recipe, fork pull requests, and why CI must not rewrite the baseline. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) into the server repo and delete the `if: false` guard. Pin `uses:` to `v0.3.0` or a commit SHA.
+Use `command` for a stdio server, or `url` for Streamable HTTP. Trigger the workflow with `pull_request`. See [docs/ci.md](docs/ci.md) for the committed-baseline recipe, fork pull requests, and why CI must not rewrite the baseline. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) into the server repo and delete the `if: false` guard. Pin `uses:` to `v0.3.1` or a commit SHA. The Action builds the checker from that tag, so a pull request check does not depend on the npm registry.
 
 ## What this is not
 
