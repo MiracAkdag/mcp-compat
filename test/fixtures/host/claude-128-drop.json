@@ -1,0 +1,25 @@
+{
+  "host": "claude-code",
+  "serverKey": "s",
+  "tools": [
+    {
+      "name": "ok_tool",
+      "description": "Fits the 128-character assembled name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "description": "Assembled mcp__s__<name> is 129 characters and must be dropped.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "q": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

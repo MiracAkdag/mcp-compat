@@ -1,0 +1,82 @@
+name: Bug report
+description: Report a wrong MCP tools/list compatibility verdict or a capture failure. A reproduction is required.
+title: "[bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Provide the catalogs or the live server that produced the verdict.
+        `snapshot` and `check` list tools. They do not call tools.
+        Do not paste secrets, bearer tokens, or private catalog contents you cannot share.
+  - type: textarea
+    id: baseline
+    attributes:
+      label: Baseline JSON
+      description: The catalog yesterday's caller used. Paste the JSON, or a minimal subset that still reproduces the finding.
+      render: json
+      placeholder: |
+        {
+          "tools": []
+        }
+    validations:
+      required: true
+  - type: textarea
+    id: candidate
+    attributes:
+      label: Candidate JSON or server command
+      description: Paste the candidate tools/list JSON, or give the stdio command / HTTP URL that check or snapshot should use.
+      placeholder: |
+        { "tools": [] }
+
+        or
+
+        node server.js
+    validations:
+      required: true
+  - type: dropdown
+    id: expected
+    attributes:
+      label: Expected verdict
+      options:
+        - breaking
+        - review
+        - compatible
+        - could not run
+    validations:
+      required: true
+  - type: dropdown
+    id: actual
+    attributes:
+      label: Actual verdict
+      options:
+        - breaking
+        - review
+        - compatible
+        - could not run
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Actual report
+      description: Paste the CLI output, including rule ids and JSON paths.
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      description: Use mcp-catalog-compat in public reproductions.
+      placeholder: npx mcp-catalog-compat compare baseline.json candidate.json
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Node version, OS, protocol era, and whether this was compare, snapshot, or check.
+    validations:
+      required: false

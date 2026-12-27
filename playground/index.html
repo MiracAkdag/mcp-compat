@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mcp-compat playground</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f4f1ea;
+        --panel: #fffdf8;
+        --ink: #1d1a16;
+        --muted: #5c564c;
+        --line: #d8d0c2;
+        --breaking: #9b1c1c;
+        --review: #8a5a00;
+        --compatible: #1f6b3a;
+        --button: #1d1a16;
+        --button-ink: #fffdf8;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161410;
+          --panel: #211e19;
+          --ink: #f4efe6;
+          --muted: #b7ae9f;
+          --line: #3b352c;
+          --breaking: #ff8a8a;
+          --review: #f0c36a;
+          --compatible: #7dcea0;
+          --button: #f4efe6;
+          --button-ink: #161410;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font: 16px/1.45 ui-sans-serif, system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: 1.5rem;
+      }
+
+      p.lead,
+      .hint {
+        color: var(--muted);
+        margin: 0 0 16px;
+      }
+
+      .toolbar,
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+
+      .panes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+
+      @media (max-width: 800px) {
+        .panes {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 280px;
+        resize: vertical;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+        color: var(--ink);
+        font: 13px/1.4 ui-monospace, Consolas, monospace;
+      }
+
+      button,
+      select {
+        font: inherit;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        padding: 8px 12px;
+        background: var(--panel);
+        color: var(--ink);
+      }
+
+      button.primary {
+        background: var(--button);
+        color: var(--button-ink);
+        border-color: var(--button);
+        font-weight: 600;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+      }
+
+      #status {
+        min-height: 1.45em;
+        margin: 16px 0 8px;
+      }
+
+      #status.error {
+        color: var(--breaking);
+      }
+
+      #summary {
+        margin: 0 0 12px;
+        font-weight: 600;
+      }
+
+      #findings {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+
+      #findings li {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px 12px;
+        margin-bottom: 8px;
+      }
+
+      .severity {
+        font-weight: 700;
+        text-transform: uppercase;
+        font-size: 0.8rem;
+        letter-spacing: 0.04em;
+      }
+
+      .severity.breaking {
+        color: var(--breaking);
+      }
+
+      .severity.review {
+        color: var(--review);
+      }
+
+      .severity.compatible {
+        color: var(--compatible);
+      }
+
+      .path,
+      .fix {
+        display: block;
+        color: var(--muted);
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 0.85rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>mcp-compat playground</h1>
+      <p class="lead">
+        Paste two catalogs and compare them with the same directional engine as
+        the CLI. Live server capture stays in the CLI.
+      </p>
+      <div class="toolbar">
+        <label for="example">Load example</label>
+        <select id="example">
+          <option value="breaking">Breaking fixture</option>
+          <option value="compatible">Compatible fixture</option>
+        </select>
+        <button type="button" id="load-example">Load</button>
+      </div>
+      <div class="panes">
+        <div>
+          <label for="baseline">Baseline catalog</label>
+          <textarea id="baseline" spellcheck="false" placeholder='{ "tools": [ ... ] }'></textarea>
+        </div>
+        <div>
+          <label for="candidate">Candidate catalog</label>
+          <textarea id="candidate" spellcheck="false" placeholder='{ "tools": [ ... ] }'></textarea>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="primary" id="compare">Compare</button>
+        <span class="hint">Accepted shapes: <code>{ "tools": [...] }</code>, a JSON-RPC <code>tools/list</code> result, or a bare tool array.</span>
+      </div>
+      <p id="status" role="status"></p>
+      <p id="summary"></p>
+      <ul id="findings"></ul>
+    </main>
+    <script src="/playground.js"></script>
+  </body>
+</html>

@@ -1,0 +1,127 @@
+{
+  "capturedAt": "2026-12-26T23:54:54.220Z",
+  "timeoutMs": 20000,
+  "servers": [
+    {
+      "name": "@modelcontextprotocol/server-filesystem",
+      "version": "2.6.0",
+      "file": "@modelcontextprotocol-server-filesystem@2.6.0.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 18,
+      "capturedAt": "2026-12-26T23:54:54.220Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.6.0",
+        "."
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/server-memory",
+      "version": "2.2.4",
+      "file": "@modelcontextprotocol-server-memory@2.2.4.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 9,
+      "capturedAt": "2026-12-26T23:54:54.220Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-memory@2.2.4"
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/server-everything",
+      "version": "2.5.1",
+      "file": "@modelcontextprotocol-server-everything@2.5.1.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 23,
+      "capturedAt": "2026-12-26T23:54:54.220Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-everything@2.5.1"
+      ]
+    },
+    {
+      "name": "@upstash/context7-mcp",
+      "version": "4.9.20",
+      "file": "@upstash-context7-mcp@4.9.20.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 2,
+      "capturedAt": "2026-12-26T23:54:54.220Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@upstash/context7-mcp@4.9.20"
+      ]
+    },
+    {
+      "name": "@playwright/mcp",
+      "version": "0.0.88",
+      "file": "@playwright-mcp@0.0.88.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 25,
+      "capturedAt": "2026-12-26T23:54:54.220Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@playwright/mcp@0.0.88"
+      ]
+    },
+    {
+      "name": "chrome-devtools-mcp",
+      "version": "1.17.0",
+      "file": "chrome-devtools-mcp@1.17.0.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 38,
+      "capturedAt": "2026-12-26T23:54:54.220Z",
+      "launch": [
+        "npx",
+        "-y",
+        "chrome-devtools-mcp@1.17.0"
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/server-sequential-thinking",
+      "version": "2.2.2",
+      "file": "pairs/server-sequential-thinking@2.2.2.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 1,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking@2.2.2"
+      ]
+    },
+    {
+      "name": "@modelcontextprotocol/server-time",
+      "version": "unpublished",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-time"
+      ],
+      "skipped": "npm registry returned 404. The package is unpublished."
+    },
+    {
+      "name": "@modelcontextprotocol/server-git",
+      "version": "unpublished",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": [
+        "npx",
+        "-y",
+        "@modelcontextprotocol/server-git"
+      ],
+      "skipped": "npm registry returned 404. The package is unpublished."
+    }
+  ]
+}

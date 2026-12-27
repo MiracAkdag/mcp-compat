@@ -1,5 +1,8 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { LoadError, loadToolsFromUnknown } from "../src/load.js";
+import { LoadError, loadCatalogFile, loadToolsFile, loadToolsFromUnknown } from "../src/load.js";
 
 describe("loadToolsFromUnknown", () => {
   it("accepts a JSON-RPC tools/list result", () => {
@@ -17,3 +20,47 @@ describe("loadToolsFromUnknown", () => {
     ).toThrow(LoadError);
   });
 });
+
+describe("catalog files", () => {
+  it("still loads old { tools: [] } files", () => {
+    const path = writeTemp({ tools: [{ name: "legacy_file" }] });
+    expect(loadToolsFile(path).map((tool) => tool.name)).toEqual(["legacy_file"]);
+    const catalog = loadCatalogFile(path);
+    expect(catalog.tools[0]?.name).toBe("legacy_file");
+    expect(catalog.format).toBeUndefined();
+    expect(catalog.hash).toBeUndefined();
+  });
+
+  it("loads a lockfile and keeps metadata", () => {
+    const path = writeTemp({
+      format: "mcp-catalog-compat.lock.v1",
+      protocolVersion: "2026-07-28",
+      era: "modern",
+      serverInfo: { name: "fixture", version: "1.0.0" },
+      pagination: { pages: 2, complete: true },
+      cache: { ttlMs: 0, cacheScope: "private" },
+      launch: { transport: "stdio", command: "node", args: ["server.js"] },
+      auth: { envNames: ["MCP_TOKEN"] },
+      tools: [{ name: "alpha" }],
+      hash: "abc",
+    });
+    expect(loadToolsFile(path).map((tool) => tool.name)).toEqual(["alpha"]);
+    const catalog = loadCatalogFile(path);
+    expect(catalog.format).toBe("mcp-catalog-compat.lock.v1");
+    expect(catalog.protocolVersion).toBe("2026-07-28");
+    expect(catalog.era).toBe("modern");
+    expect(catalog.serverInfo).toEqual({ name: "fixture", version: "1.0.0" });
+    expect(catalog.pagination).toEqual({ pages: 2, complete: true });
+    expect(catalog.cache).toEqual({ ttlMs: 0, cacheScope: "private" });
+    expect(catalog.launch).toEqual({ transport: "stdio", command: "node", args: ["server.js"] });
+    expect(catalog.auth).toEqual({ envNames: ["MCP_TOKEN"] });
+    expect(catalog.hash).toBe("abc");
+  });
+});
+
+function writeTemp(value: unknown): string {
+  const dir = mkdtempSync(join(tmpdir(), "mcp-compat-load-"));
+  const path = join(dir, "catalog.json");
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  return path;
+}

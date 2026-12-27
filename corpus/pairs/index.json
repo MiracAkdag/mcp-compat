@@ -1,0 +1,163 @@
+{
+  "capturedAt": "2026-12-27T08:20:00.000Z",
+  "snapshots": [
+    {
+      "name": "@playwright/mcp",
+      "version": "0.0.71",
+      "file": "pairs/playwright-mcp@0.0.71.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 22,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@playwright/mcp@0.0.71"]
+    },
+    {
+      "name": "@playwright/mcp",
+      "version": "0.0.72",
+      "file": "pairs/playwright-mcp@0.0.72.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 23,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@playwright/mcp@0.0.72"]
+    },
+    {
+      "name": "@upstash/context7-mcp",
+      "version": "1.0.33",
+      "file": "pairs/context7-mcp@1.0.33.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 2,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@upstash/context7-mcp@1.0.33"]
+    },
+    {
+      "name": "@upstash/context7-mcp",
+      "version": "2.0.0",
+      "file": "pairs/context7-mcp@2.0.0.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 2,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@upstash/context7-mcp@2.0.0"]
+    },
+    {
+      "name": "chrome-devtools-mcp",
+      "version": "1.7.0",
+      "file": "pairs/chrome-devtools-mcp@1.7.0.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 29,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "chrome-devtools-mcp@1.7.0"]
+    },
+    {
+      "name": "chrome-devtools-mcp",
+      "version": "1.8.0",
+      "file": "pairs/chrome-devtools-mcp@1.8.0.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 29,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "chrome-devtools-mcp@1.8.0"]
+    },
+    {
+      "name": "@modelcontextprotocol/server-github",
+      "version": "2025.4.8",
+      "file": "pairs/server-github@2025.4.8.json",
+      "era": "legacy",
+      "protocolVersion": "2024-11-05",
+      "toolCount": 26,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@modelcontextprotocol/server-github@2025.4.8"]
+    },
+    {
+      "name": "github-mcp-server",
+      "version": "2.4.2",
+      "file": "pairs/github-mcp-server@2.4.2.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 48,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["github-mcp-server", "stdio"],
+      "provenance": "Official GitHub release v2.4.2 Windows x86_64 binary. tools/list succeeded without credentials. The committed launch profile uses the portable command name, not a local download path."
+    },
+    {
+      "name": "@modelcontextprotocol/server-sequential-thinking",
+      "version": "2.2.2",
+      "file": "pairs/server-sequential-thinking@2.2.2.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 1,
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking@2.2.2"]
+    }
+  ],
+  "pairs": [
+    {
+      "id": "playwright-rename",
+      "title": "MCP tool renamed",
+      "baseline": "pairs/playwright-mcp@0.0.71.json",
+      "candidate": "pairs/playwright-mcp@0.0.72.json",
+      "breaking": ["TOOL_REMOVED", "PROPERTY_REMOVED"]
+    },
+    {
+      "id": "context7-major",
+      "title": "required parameter added",
+      "baseline": "pairs/context7-mcp@1.0.33.json",
+      "candidate": "pairs/context7-mcp@2.0.0.json",
+      "breaking": ["TOOL_REMOVED", "REQUIRED_ADDED"]
+    },
+    {
+      "id": "chrome-pageId",
+      "title": "required parameter added",
+      "baseline": "pairs/chrome-devtools-mcp@1.7.0.json",
+      "candidate": "pairs/chrome-devtools-mcp@1.8.0.json",
+      "breaking": ["REQUIRED_ADDED"]
+    },
+    {
+      "id": "github-consolidation",
+      "title": "MCP tool renamed",
+      "baseline": "pairs/server-github@2025.4.8.json",
+      "candidate": "pairs/github-mcp-server@2.4.2.json",
+      "breaking": ["TOOL_REMOVED"]
+    }
+  ],
+  "skipped": [
+    {
+      "name": "@modelcontextprotocol/server-time",
+      "version": "unpublished",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@modelcontextprotocol/server-time"],
+      "skipped": "npm registry returned 404. The package is unpublished."
+    },
+    {
+      "name": "@modelcontextprotocol/server-git",
+      "version": "unpublished",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "@modelcontextprotocol/server-git"],
+      "skipped": "npm registry returned 404. The package is unpublished."
+    },
+    {
+      "name": "mcp-server-time",
+      "version": "unpublished",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "mcp-server-time"],
+      "skipped": "npm registry returned 404. The package is unpublished."
+    },
+    {
+      "name": "mcp-server-git",
+      "version": "0.0.1-security",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "mcp-server-git"],
+      "skipped": "The published npm name is a 0.0.1-security placeholder, not an official MCP catalog package."
+    },
+    {
+      "name": "github-mcp-server",
+      "version": "1.8.7",
+      "capturedAt": "2026-12-27T08:20:00.000Z",
+      "launch": ["npx", "-y", "github-mcp-server@1.8.7"],
+      "skipped": "The npm package wrote a non-JSON line to stdout, so tools/list could not be captured. The official GitHub MCP server is the GitHub release binary, not this npm name."
+    }
+  ]
+}

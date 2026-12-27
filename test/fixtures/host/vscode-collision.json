@@ -1,0 +1,26 @@
+{
+  "host": "vscode",
+  "serverKey": "fs",
+  "tools": [
+    {
+      "name": "files.read",
+      "description": "Read via dotted name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "files_read",
+      "description": "Read via underscored name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

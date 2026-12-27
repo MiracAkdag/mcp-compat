@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.0
+
+- Installable package and CLI name: `mcp-catalog-compat`. Public `npx` commands use that name. The GitHub repository stays `MiracAkdag/mcp-compat`.
+- `compare`, `snapshot`, and `check` remain the public commands for saved catalogs and live `tools/list` capture.
+- Snapshot writes a lockfile (`mcp-catalog-compat.lock.v1`) with protocol era, pagination completeness, optional cache metadata, launch profile, auth-context names, and a catalog hash. The verdict still comes from the directional engine.
+- Capture lists `tools/list` twice and fails when the two listings disagree.
+- Same-document local `$ref` inlining for `#/$defs/Name` and `#/definitions/Name`, then the existing schema rules. Remote, recursive, or unresolvable refs stay `review`.
+- Output widening (type, enum, and bounds) is `review`. Description, title, icon, and annotation changes stay `review`.
+- GitHub Action usage: committed baseline, `command` or `url`, `fail-on`. CI runs `check` and does not rewrite the baseline. Workflows use `pull_request`, never `pull_request_target`.
+- `update` rewrites a baseline after printing the directional report. `snapshot --out` and `update` refuse to write when `CI` is set.
+- `host` assembles a named-client catalog (`claude-code`, `cursor`, `vscode`, `raw`) and then runs the same compare.
+- `behavior` is opt-in. Default is dry-run. `--call` invokes only `--allow` tools. `readOnlyHint` is not permission. `snapshot` and `check` still do not call tools.
+- Capture hardens child environment, stdio/HTTP size limits, HTTP redirects, and metadata addresses.
+- Windows `npx` launches as `node` plus `npx-cli.js`, because Node refuses to spawn `.cmd` files without a shell.
+- `--markdown` and `--sarif` report formats.
+- Pinned `tools/list` corpus, historical breaking pairs, and a public corpus report. Capture still lists tools only.
+- Recorded demo output for the optional-add / required-add / description-rewrite split.
+
+## 0.2.0
+
+- Capture a live catalog over stdio or Streamable HTTP.
+- Speak MCP `2026-07-28` and fall back to the `initialize` handshake.
+- Drain `tools/list` pagination, including an empty-string cursor.
+- Add `check` to compare a saved baseline with a live server.
+- Launch Windows `npx.cmd` shims, apply request timeouts, and keep header secrets out of errors.
+
 ## 0.1.0
 
 - Compare two MCP tool catalogs and classify changes as breaking, review, or compatible.

@@ -1,0 +1,23 @@
+{
+  "host": "raw",
+  "serverKey": "any-server",
+  "tools": [
+    {
+      "name": "files.read",
+      "description": "Raw host keeps the wire name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" }
+        },
+        "required": ["path"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" }
+        }
+      }
+    }
+  ]
+}

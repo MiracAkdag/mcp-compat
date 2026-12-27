@@ -1,0 +1,34 @@
+{
+  "tools": [
+    {
+      "name": "search_notes",
+      "description": "Find matching notes. Prefer this tool when the user asks to look up workspace notes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
+          "format": { "type": "string", "enum": ["plain", "markdown"] }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "hits": { "type": "array", "items": { "type": "object" } },
+          "total": { "type": "integer" }
+        },
+        "required": ["hits", "total"]
+      }
+    },
+    {
+      "name": "list_notebooks",
+      "description": "Return every notebook in the current workspace.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      }
+    }
+  ]
+}

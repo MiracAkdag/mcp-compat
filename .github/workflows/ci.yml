@@ -10,7 +10,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node: [20, 22]
+        node: [20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,8 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: node dist/cli.js compare examples/baseline.json examples/compatible.json
+      - run: node dist/cli.js compare examples/baseline.json examples/optional-add.json
+      - run: node dist/cli.js snapshot -- node test/fixtures/modern-stdio.mjs
       - name: Breaking fixture must fail
         shell: bash
         run: |
@@ -30,5 +32,29 @@ jobs:
           set -e
           if [ "$status" -ne 1 ]; then
             echo "expected exit 1, got $status"
+            exit 1
+          fi
+      - name: Description-only change stays green by default
+        run: node dist/cli.js compare examples/baseline.json examples/description-only.json
+      - name: Description-only change fails at review
+        shell: bash
+        run: |
+          set +e
+          node dist/cli.js compare examples/baseline.json examples/description-only.json --fail-on review
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then
+            echo "expected exit 1, got $status"
+            exit 1
+          fi
+      - name: CI must not rewrite a baseline
+        shell: bash
+        run: |
+          set +e
+          CI=true node dist/cli.js snapshot --out /tmp/mcp-tools.json -- node test/fixtures/modern-stdio.mjs
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "expected exit 2, got $status"
             exit 1
           fi

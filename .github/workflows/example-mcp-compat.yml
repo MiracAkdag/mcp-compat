@@ -1,0 +1,54 @@
+# Example workflow for MCP server repositories.
+#
+# Copy this file into the server repo as `.github/workflows/mcp-compat.yml`.
+# Trigger with `pull_request`. Never use `pull_request_target`: that would run
+# untrusted fork code with a write token and repository secrets.
+#
+# Capture the baseline locally, then commit it:
+#   npx mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
+# CI runs `check` only. `check` starts the stdio command (or contacts `url`) and
+# lists tools. It never calls tools. It never runs `snapshot` or `update`.
+#
+# After copying:
+#   1. Delete the `if: ${{ false }}` guard so the job actually runs.
+#   2. Pin `uses:` to `v0.3.0` or a commit SHA of MiracAkdag/mcp-compat.
+#   3. Set `command` for a stdio server, or `url` for Streamable HTTP.
+#   4. Keep `permissions.contents: read`. `pull-requests: write` is only for
+#      comments on same-repository PRs. Fork PRs get a job summary only, and
+#      they must not receive repository secrets.
+#
+# This copy lives in the action repository as documentation. The `if: false`
+# guard keeps it off mcp-compat CI; `.github/workflows/ci.yml` is the required check.
+
+name: MCP catalog compatibility (example)
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: MiracAkdag/mcp-compat@v0.3.0
+        with:
+          baseline: mcp-tools.json
+          command: node server.js
+          fail-on: breaking
+          version: latest
+          working-directory: .
+      # Streamable HTTP instead of stdio:
+      # - run: node server.js &
+      # - uses: MiracAkdag/mcp-compat@v0.3.0
+      #   with:
+      #     baseline: mcp-tools.json
+      #     url: http://127.0.0.1:3000/mcp
+      #     fail-on: breaking

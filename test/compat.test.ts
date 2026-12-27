@@ -181,6 +181,17 @@ describe("compareTools", () => {
     );
   });
 
+  it("reports a tool title change as review", () => {
+    const result = compareTools(
+      [tool({ name: "ping", title: "Ping" })],
+      [tool({ name: "ping", title: "Health check" })],
+    );
+    expect(result.findings).toContainEqual(
+      expect.objectContaining({ code: "TITLE_CHANGED", severity: "review" }),
+    );
+    expect(result.findings.some((finding) => finding.severity === "breaking")).toBe(false);
+  });
+
   it("reads the example fixtures", () => {
     const baseline = loadToolsFile("examples/baseline.json");
     const breaking = compareTools(baseline, loadToolsFile("examples/breaking.json"));

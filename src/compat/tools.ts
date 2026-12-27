@@ -90,6 +90,26 @@ export function compareTools(
       });
     }
 
+    if (JSON.stringify(oldTool.title ?? null) !== JSON.stringify(newTool.title ?? null)) {
+      findings.push({
+        severity: "review",
+        code: "TITLE_CHANGED",
+        tool: name,
+        path: `/tools/${name}/title`,
+        message: `Title of "${name}" changed. Hosts and models may present this label to the caller.`,
+      });
+    }
+
+    if (JSON.stringify(oldTool.icons ?? null) !== JSON.stringify(newTool.icons ?? null)) {
+      findings.push({
+        severity: "review",
+        code: "ICONS_CHANGED",
+        tool: name,
+        path: `/tools/${name}/icons`,
+        message: `Icons of "${name}" changed. Hosts may present different artwork for this tool.`,
+      });
+    }
+
     if (JSON.stringify(oldTool.annotations ?? null) !== JSON.stringify(newTool.annotations ?? null)) {
       findings.push({
         severity: "review",

@@ -1,0 +1,59 @@
+name: MCP catalog compat
+description: >
+  Fail a pull request when yesterday's MCP clients cannot call today's tools.
+  Lists tools/list only. Never calls tools. Never rewrites the baseline.
+author: MiracAkdag
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  baseline:
+    description: Committed tools/list catalog. Capture it locally with snapshot; do not generate it in CI.
+    required: false
+    default: mcp-tools.json
+  command:
+    description: Stdio MCP server command. Passed to check after --. Mutually exclusive with url.
+    required: false
+    default: ""
+  url:
+    description: Streamable HTTP MCP URL. Mutually exclusive with command.
+    required: false
+    default: ""
+  fail-on:
+    description: "breaking | review | never. Default breaking ignores review findings."
+    required: false
+    default: breaking
+  working-directory:
+    description: Directory that contains the baseline and, for stdio, the server files.
+    required: false
+    default: "."
+  version:
+    description: npm version of mcp-catalog-compat to run with npx. Use latest or a pin such as 0.3.0.
+    required: false
+    default: latest
+  github-token:
+    description: >
+      Token for a pull request comment on same-repository PRs.
+      Fork PRs never receive a write comment. Leave the default.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node 24
+      uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+    - name: Check MCP catalog compatibility
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_VERSION: ${{ inputs.version }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "${{ github.action_path }}/action/run.mjs"

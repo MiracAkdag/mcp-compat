@@ -1,14 +1,28 @@
 {
-  "name": "mcp-compat",
-  "version": "0.1.0",
-  "description": "Check whether yesterday's MCP clients can still call today's tools.",
+  "name": "mcp-catalog-compat",
+  "version": "0.3.0",
+  "description": "MCP tools/list breaking-change checker. Snapshot a tool catalog and fail CI when yesterday's callers cannot call today's tools.",
   "type": "module",
   "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "bin": {
+    "mcp-catalog-compat": "./dist/cli.js",
     "mcp-compat": "./dist/cli.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist",
+    "examples",
+    "docs",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"
@@ -21,16 +35,27 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc -p tsconfig.json --noEmit && vitest run",
-    "example": "node dist/cli.js compare examples/baseline.json examples/breaking.json"
+    "example": "node dist/cli.js compare examples/baseline.json examples/breaking.json",
+    "playground": "node scripts/playground-server.mjs",
+    "corpus-report": "node scripts/corpus-report.mjs",
+    "prepublishOnly": "npm run check && npm run build"
   },
   "keywords": [
     "mcp",
     "model-context-protocol",
-    "contract",
-    "compatibility",
+    "breaking-changes",
+    "contract-testing",
+    "tools-list",
     "json-schema",
-    "cli"
+    "compatibility",
+    "snapshot",
+    "cli",
+    "ci"
   ],
+  "homepage": "https://github.com/MiracAkdag/mcp-compat#readme",
+  "bugs": {
+    "url": "https://github.com/MiracAkdag/mcp-compat/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/MiracAkdag/mcp-compat.git"

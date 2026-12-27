@@ -1,3 +1,4 @@
+import { sortKeys } from "../canonical.js";
 import type { Finding, Schema, Severity } from "../types.js";
 
 type Direction = "input" | "output";
@@ -6,6 +7,16 @@ interface Ctx {
   direction: Direction;
   tool: string;
   findings: Finding[];
+}
+
+interface RefIssue {
+  path: string;
+  message: string;
+}
+
+interface PreparedSchema {
+  schema: Schema;
+  issues: RefIssue[];
 }
 
 const ANNOTATIONS = new Set([
@@ -21,6 +32,30 @@ const ANNOTATIONS = new Set([
   "writeOnly",
 ]);
 
+const KNOWN_STRING_FORMATS = new Set([
+  "date-time",
+  "date",
+  "time",
+  "duration",
+  "email",
+  "idn-email",
+  "hostname",
+  "idn-hostname",
+  "ipv4",
+  "ipv6",
+  "uri",
+  "uri-reference",
+  "iri",
+  "iri-reference",
+  "uuid",
+  "uri-template",
+  "json-pointer",
+  "relative-json-pointer",
+  "regex",
+]);
+
+const LOCAL_DEF_REF = /^#\/(\$defs|definitions)\/([^/]+)$/;
+
 export function compareSchema(
   baseline: Schema | undefined,
   candidate: Schema | undefined,
@@ -30,7 +65,13 @@ export function compareSchema(
   findings: Finding[],
 ): void {
   const ctx: Ctx = { direction, tool, findings };
-  walk(normalize(baseline), normalize(candidate), path, ctx);
+  const oldRoot = normalize(baseline);
+  const newRoot = normalize(candidate);
+  const oldPrepared = prepareSchema(oldRoot, path);
+  const newPrepared = prepareSchema(newRoot, path);
+
+  reportUnprovenRefs(oldRoot, newRoot, oldPrepared, newPrepared, path, ctx);
+  walk(oldPrepared.schema, newPrepared.schema, path, ctx);
 }
 
 function normalize(schema: Schema | undefined): Schema {
@@ -85,6 +126,7 @@ function walk(baseline: Schema, candidate: Schema, path: string, ctx: Ctx): void
   compareConst(oldSchema, newSchema, path, ctx);
   compareNumberBounds(oldSchema, newSchema, path, ctx);
   compareStringBounds(oldSchema, newSchema, path, ctx);
+  compareFormat(oldSchema, newSchema, path, ctx);
   compareArray(oldSchema, newSchema, path, ctx);
   compareObject(oldSchema, newSchema, path, ctx);
   compareComposition(oldSchema, newSchema, path, ctx);
@@ -344,6 +386,63 @@ function compareStringBounds(
   }
 }
 
+function compareFormat(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldFormat = typeof baseline.format === "string" ? baseline.format : undefined;
+  const newFormat = typeof candidate.format === "string" ? candidate.format : undefined;
+  if (oldFormat === undefined && newFormat === undefined) return;
+  if (oldFormat === newFormat) return;
+
+  if (ctx.direction === "output") {
+    push(
+      ctx,
+      "review",
+      oldFormat === undefined ? "FORMAT_ADDED" : newFormat === undefined ? "FORMAT_REMOVED" : "FORMAT_CHANGED",
+      path,
+      "Output format changed. Readers may validate the previous format guarantee, so this needs review.",
+    );
+    return;
+  }
+
+  if (oldFormat === undefined && newFormat !== undefined) {
+    if (KNOWN_STRING_FORMATS.has(newFormat)) {
+      push(
+        ctx,
+        "breaking",
+        "FORMAT_ADDED",
+        path,
+        `Candidate adds format "${newFormat}", which is stricter than an unconstrained value.`,
+      );
+    } else {
+      push(
+        ctx,
+        "review",
+        "FORMAT_ADDED",
+        path,
+        `Candidate adds format "${newFormat}". The checker cannot name this format as a known stricter constraint.`,
+      );
+    }
+    return;
+  }
+
+  if (oldFormat !== undefined && newFormat === undefined) {
+    push(ctx, "compatible", "FORMAT_REMOVED", path, `Candidate removes format "${oldFormat}".`);
+    return;
+  }
+
+  push(
+    ctx,
+    "review",
+    "FORMAT_CHANGED",
+    path,
+    `Format changed from "${oldFormat}" to "${newFormat}". The checker cannot prove the new format still accepts every previous value.`,
+  );
+}
+
 function compareLen(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
@@ -526,7 +625,10 @@ function compareComposition(
   path: string,
   ctx: Ctx,
 ): void {
-  for (const key of ["anyOf", "oneOf", "allOf", "not", "$ref", "if", "then", "else"]) {
+  compareBranchList(baseline, candidate, path, ctx, "anyOf");
+  compareBranchList(baseline, candidate, path, ctx, "allOf");
+
+  for (const key of ["oneOf", "not", "if", "then", "else"]) {
     const oldHas = key in baseline;
     const newHas = key in candidate;
     if (!oldHas && !newHas) continue;
@@ -536,9 +638,63 @@ function compareComposition(
         "review",
         "COMPOSITION_CHANGED",
         `${path}/${key}`,
-        `${key} changed. Compatibility for composition is not proven automatically.`,
+        `${key} changed. Compatibility for ${key} is not proven automatically.`,
       );
     }
+  }
+}
+
+function compareBranchList(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+  key: "anyOf" | "allOf",
+): void {
+  const oldHas = key in baseline;
+  const newHas = key in candidate;
+  if (!oldHas && !newHas) return;
+  if (sameJson(baseline[key], candidate[key])) return;
+
+  const oldBranches = asArray(baseline[key]);
+  const newBranches = asArray(candidate[key]);
+  if (!oldHas || !newHas || !oldBranches || !newBranches) {
+    push(
+      ctx,
+      "review",
+      "COMPOSITION_CHANGED",
+      `${path}/${key}`,
+      `${key} changed and cannot be paired because one side is missing a comparable ${key} list.`,
+    );
+    return;
+  }
+  if (oldBranches.length !== newBranches.length) {
+    push(
+      ctx,
+      "review",
+      "COMPOSITION_CHANGED",
+      `${path}/${key}`,
+      `${key} branch counts differ (${oldBranches.length} vs ${newBranches.length}). Pairwise comparison requires the same number of branches.`,
+    );
+    return;
+  }
+
+  const oldSorted = sortBranches(oldBranches);
+  const newSorted = sortBranches(newBranches);
+  for (let index = 0; index < oldSorted.length; index += 1) {
+    const oldBranch = oldSorted[index];
+    const newBranch = newSorted[index];
+    if (!isSchema(oldBranch) || !isSchema(newBranch)) {
+      push(
+        ctx,
+        "review",
+        "COMPOSITION_CHANGED",
+        `${path}/${key}/${index}`,
+        `${key} branches are not comparable schemas after a stable sort.`,
+      );
+      return;
+    }
+    walk(oldBranch, newBranch, `${path}/${key}/${index}`, ctx);
   }
 }
 
@@ -553,6 +709,7 @@ function compareUnknownKeywords(
     "type",
     "enum",
     "const",
+    "format",
     "minimum",
     "maximum",
     "exclusiveMinimum",
@@ -571,6 +728,8 @@ function compareUnknownKeywords(
     "allOf",
     "not",
     "$ref",
+    "$defs",
+    "definitions",
     "if",
     "then",
     "else",
@@ -589,6 +748,308 @@ function compareUnknownKeywords(
       );
     }
   }
+}
+
+function prepareSchema(schema: Schema, path: string): PreparedSchema {
+  const issues: RefIssue[] = [];
+  return { schema: inlineSchema(schema, schema, [], path, issues), issues };
+}
+
+function reportUnprovenRefs(
+  oldRoot: Schema,
+  newRoot: Schema,
+  oldPrepared: PreparedSchema,
+  newPrepared: PreparedSchema,
+  path: string,
+  ctx: Ctx,
+): void {
+  if (sameJson(oldRoot, newRoot)) return;
+  const seen = new Set<string>();
+  for (const issue of [...oldPrepared.issues, ...newPrepared.issues]) {
+    const key = `${issue.path}\0${issue.message}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    push(ctx, "review", "COMPOSITION_CHANGED", issue.path, issue.message);
+  }
+  if (
+    (oldPrepared.issues.length > 0 || newPrepared.issues.length > 0) &&
+    defsChanged(oldRoot, newRoot)
+  ) {
+    push(
+      ctx,
+      "review",
+      "COMPOSITION_CHANGED",
+      `${path}/$defs`,
+      "A $ref could not be inlined, and $defs or definitions changed. Compatibility for that composition is not proven.",
+    );
+  }
+}
+
+function defsChanged(baseline: Schema, candidate: Schema): boolean {
+  if (!isObjectSchema(baseline) || !isObjectSchema(candidate)) {
+    return !sameJson(baseline, candidate);
+  }
+  return !sameJson(baseline.$defs, candidate.$defs) || !sameJson(baseline.definitions, candidate.definitions);
+}
+
+function inlineSchema(
+  schema: Schema,
+  root: Schema,
+  stack: string[],
+  path: string,
+  issues: RefIssue[],
+): Schema {
+  if (typeof schema === "boolean") return schema;
+  if (!isObjectSchema(schema)) return schema;
+
+  let current: Record<string, unknown> = { ...schema };
+  if ("$ref" in current) {
+    const ref = current.$ref;
+    if (typeof ref !== "string") {
+      issues.push({
+        path: `${path}/$ref`,
+        message: "$ref is not a string. Compatibility for composition is not proven automatically.",
+      });
+    } else {
+      const resolved = resolveLocalRef(ref, root, stack);
+      if (!resolved.ok) {
+        issues.push({ path: `${path}/$ref`, message: resolved.message });
+      } else {
+        const siblings = { ...current };
+        delete siblings.$ref;
+        const inlinedTarget = inlineSchema(resolved.schema, root, [...stack, ref], path, issues);
+        const merged = mergeResolved(inlinedTarget, siblings);
+        if (typeof merged === "boolean") return merged;
+        current = merged;
+      }
+    }
+  }
+
+  return inlineChildren(current, root, stack, path, issues);
+}
+
+function mergeResolved(target: Schema, siblings: Record<string, unknown>): Schema {
+  const siblingKeys = Object.keys(siblings);
+  if (siblingKeys.length === 0) return target;
+
+  const assertionKeys = siblingKeys.filter((key) => !ANNOTATIONS.has(key));
+  if (assertionKeys.length === 0) {
+    if (target === true) return { ...siblings };
+    if (target === false) return false;
+    return { ...target, ...siblings };
+  }
+
+  if (target === true) return { ...siblings };
+  if (target === false) return false;
+  return { allOf: [target, siblings] };
+}
+
+function inlineChildren(
+  schema: Record<string, unknown>,
+  root: Schema,
+  stack: string[],
+  path: string,
+  issues: RefIssue[],
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...schema };
+
+  if (isObjectSchema(next.properties) || isRecord(next.properties)) {
+    const properties = asRecord(next.properties);
+    const inlinedProps: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(properties)) {
+      inlinedProps[name] = isSchema(value)
+        ? inlineSchema(value, root, stack, `${path}/properties/${escapePointer(name)}`, issues)
+        : value;
+    }
+    next.properties = inlinedProps;
+  }
+
+  for (const key of ["$defs", "definitions"] as const) {
+    if (!isRecord(next[key])) continue;
+    const defs = asRecord(next[key]);
+    const inlinedDefs: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(defs)) {
+      inlinedDefs[name] = isSchema(value)
+        ? inlineSchema(value, root, stack, `${path}/${key}/${escapePointer(name)}`, issues)
+        : value;
+    }
+    next[key] = inlinedDefs;
+  }
+
+  if ("items" in next) {
+    next.items = inlineMaybeSchema(next.items, root, stack, `${path}/items`, issues);
+  }
+  if ("additionalProperties" in next && next.additionalProperties !== false) {
+    next.additionalProperties = inlineMaybeSchema(
+      next.additionalProperties,
+      root,
+      stack,
+      `${path}/additionalProperties`,
+      issues,
+    );
+  }
+  for (const key of ["not", "if", "then", "else"] as const) {
+    if (key in next) {
+      next[key] = inlineMaybeSchema(next[key], root, stack, `${path}/${key}`, issues);
+    }
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+    const branches = asArray(next[key]);
+    if (!branches) continue;
+    next[key] = branches.map((branch, index) =>
+      inlineMaybeSchema(branch, root, stack, `${path}/${key}/${index}`, issues),
+    );
+  }
+
+  return next;
+}
+
+function inlineMaybeSchema(
+  value: unknown,
+  root: Schema,
+  stack: string[],
+  path: string,
+  issues: RefIssue[],
+): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item, index) => inlineMaybeSchema(item, root, stack, `${path}/${index}`, issues));
+  }
+  if (isSchema(value)) return inlineSchema(value, root, stack, path, issues);
+  return value;
+}
+
+function resolveLocalRef(
+  ref: string,
+  root: Schema,
+  stack: string[],
+): { ok: true; schema: Schema } | { ok: false; message: string } {
+  if (!ref.startsWith("#")) {
+    return {
+      ok: false,
+      message: `$ref ${ref} is remote. Compatibility for composition is not proven automatically.`,
+    };
+  }
+  const match = LOCAL_DEF_REF.exec(ref);
+  if (!match) {
+    return {
+      ok: false,
+      message: `$ref ${ref} is not a same-document #/$defs/Name or #/definitions/Name pointer, so it cannot be inlined.`,
+    };
+  }
+  if (stack.includes(ref)) {
+    return {
+      ok: false,
+      message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.`,
+    };
+  }
+
+  const containerName = match[1];
+  const rawName = match[2];
+  if (containerName === undefined || rawName === undefined) {
+    return {
+      ok: false,
+      message: `$ref ${ref} could not be resolved in this document.`,
+    };
+  }
+  const name = decodePointer(rawName);
+  if (!isObjectSchema(root)) {
+    return {
+      ok: false,
+      message: `$ref ${ref} could not be resolved in this document.`,
+    };
+  }
+  const container = root[containerName];
+  if (!isRecord(container) || !(name in container) || !isSchema(container[name])) {
+    return {
+      ok: false,
+      message: `$ref ${ref} could not be resolved in this document.`,
+    };
+  }
+  const target = container[name];
+  if (!isSchema(target)) {
+    return {
+      ok: false,
+      message: `$ref ${ref} could not be resolved in this document.`,
+    };
+  }
+  if (containsRef(target, ref) || refCycleFrom(target, root, [ref])) {
+    return {
+      ok: false,
+      message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.`,
+    };
+  }
+  return { ok: true, schema: target };
+}
+
+function refCycleFrom(schema: Schema, root: Schema, stack: string[]): boolean {
+  if (!isObjectSchema(schema) && typeof schema !== "boolean") return false;
+  const refs = collectRefs(schema);
+  for (const ref of refs) {
+    if (stack.includes(ref)) return true;
+    const match = LOCAL_DEF_REF.exec(ref);
+    if (!match || !isObjectSchema(root)) continue;
+    const containerName = match[1];
+    const rawName = match[2];
+    if (containerName === undefined || rawName === undefined) continue;
+    const container = root[containerName];
+    if (!isRecord(container)) continue;
+    const target = container[decodePointer(rawName)];
+    if (!isSchema(target)) continue;
+    if (refCycleFrom(target, root, [...stack, ref])) return true;
+  }
+  return false;
+}
+
+function containsRef(schema: Schema, ref: string): boolean {
+  return collectRefs(schema).includes(ref);
+}
+
+function collectRefs(schema: Schema): string[] {
+  const refs: string[] = [];
+  visitSchema(schema, (node) => {
+    if (typeof node.$ref === "string") refs.push(node.$ref);
+  });
+  return refs;
+}
+
+function visitSchema(schema: Schema, visit: (node: Record<string, unknown>) => void): void {
+  if (!isObjectSchema(schema)) return;
+  visit(schema);
+  const properties = asRecord(schema.properties);
+  for (const value of Object.values(properties)) {
+    if (isSchema(value)) visitSchema(value, visit);
+  }
+  for (const key of ["$defs", "definitions"] as const) {
+    const defs = asRecord(schema[key]);
+    for (const value of Object.values(defs)) {
+      if (isSchema(value)) visitSchema(value, visit);
+    }
+  }
+  if (isSchema(schema.items)) visitSchema(schema.items, visit);
+  if (Array.isArray(schema.items)) {
+    for (const item of schema.items) {
+      if (isSchema(item)) visitSchema(item, visit);
+    }
+  }
+  if (isSchema(schema.additionalProperties)) visitSchema(schema.additionalProperties, visit);
+  for (const key of ["not", "if", "then", "else"] as const) {
+    if (isSchema(schema[key])) visitSchema(schema[key], visit);
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+    const branches = asArray(schema[key]);
+    if (!branches) continue;
+    for (const branch of branches) {
+      if (isSchema(branch)) visitSchema(branch, visit);
+    }
+  }
+}
+
+function sortBranches(branches: unknown[]): unknown[] {
+  return [...branches].sort((left, right) => canonicalKey(left).localeCompare(canonicalKey(right)));
+}
+
+function canonicalKey(value: unknown): string {
+  return JSON.stringify(sortKeys(value));
 }
 
 function push(
@@ -642,8 +1103,16 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function isObjectSchema(value: unknown): value is Record<string, unknown> {
+  return isRecord(value);
+}
+
 function isSchema(value: unknown): value is Schema {
-  return typeof value === "boolean" || (!!value && typeof value === "object" && !Array.isArray(value));
+  return typeof value === "boolean" || isRecord(value);
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
@@ -657,6 +1126,10 @@ function shortJson(value: unknown): string {
 
 function escapePointer(value: string): string {
   return value.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+function decodePointer(value: string): string {
+  return value.replaceAll("~1", "/").replaceAll("~0", "~");
 }
 
 function numericBound(

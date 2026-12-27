@@ -1,0 +1,24 @@
+{
+  "host": "cursor",
+  "serverKey": "schema",
+  "tools": [
+    {
+      "name": "query",
+      "description": "Uses $ref/$defs; v1 must not rewrite the schema.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": { "$ref": "#/$defs/Filter" }
+        },
+        "$defs": {
+          "Filter": {
+            "type": "object",
+            "properties": {
+              "q": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
