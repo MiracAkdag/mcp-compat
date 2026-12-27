@@ -80,13 +80,18 @@ Local same-document inlining is the prover for `$ref`:
 
 Composition the checker does prove, in a limited way:
 
-- `anyOf` / `allOf` are compared pairwise only when both sides have the same number of branches. Branches are paired after a stable sort. Each pair then uses the existing rules.
+- `anyOf` / `allOf` / `oneOf` are compared pairwise only when both sides have the same number of branches. Branches are paired after a stable sort. Each pair then uses the existing rules. A required field added inside a `oneOf` branch is `REQUIRED_ADDED` or `OUTPUT_REQUIRED_ADDED`, not a blob-level `review`.
 - If branch counts differ, or a branch is not a comparable schema, the finding is `review`.
+- `not` inverts the accepted set. The inner schemas are compared in reverse, so a `not` that starts rejecting more values is breaking for callers.
+- `if` / `then` / `else` are walked when the `if` schema is identical. A changed condition stays `review`.
+- `propertyNames`, `prefixItems`, `dependentRequired`, and `unevaluatedProperties` use the same directional rules as the keywords they resemble.
+- `x-mcp-header` is an MCP annotation. An unchanged mapping is silent. A changed mapping is `review` (`MCP_HEADER_CHANGED`).
 
 Unproven composition stays `review`:
 
-- `oneOf`, `not`, `if` / `then` / `else`
 - `$ref` changes that were not inlined
+- `if` / `then` / `else` when the condition itself changed
+- `anyOf` / `allOf` / `oneOf` that cannot be paired
 - Unknown keywords
 
 Default CI does not fail on those `review` findings. Use `--fail-on review` when a repository wants to gate them.
@@ -96,9 +101,10 @@ Default CI does not fail on those `review` findings. Use `--fail-on review` when
 These changes need a human, `--fail-on review`, or a later prover:
 
 - Unproven `$ref` / `$defs` after local inlining fails
-- `oneOf`, `not`, `if` / `then` / `else`
-- `anyOf` / `allOf` that cannot be paired
+- `if` / `then` / `else` when the condition changed
+- `anyOf` / `allOf` / `oneOf` that cannot be paired
 - Unknown keywords
+- `x-mcp-header` mapping changes
 - Tool or property descriptions
 - Output widening
 - Annotations, titles, and icons

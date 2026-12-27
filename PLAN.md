@@ -26,7 +26,7 @@ Searchers do not type `mcp-compat`. They type `MCP breaking change`, `tools/list
 0.3 is the first public product. The GitHub Action and `npx --package=github:MiracAkdag/mcp-compat` run without cloning. The public CLI name is `mcp-catalog-compat`.
 
 - CLI identity `mcp-catalog-compat`
-- GitHub repository `MiracAkdag/mcp-compat`, release tag `v0.3.5`
+- GitHub repository `MiracAkdag/mcp-compat`, release tag `v0.4.0`
 - `compare`, `snapshot`, `check`, `update`, `host`, `behavior`
 - dual-era stdio and Streamable HTTP, pagination including an empty-string cursor
 - lockfile `mcp-catalog-compat.lock.v1` with launch profile and auth-context names
@@ -49,9 +49,9 @@ The engine answers one question with evidence:
 The first public command is not a library demo. It is the failing `tools/list` check, then the same check against a live server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check mcp-tools.json -- node server.js
 ```
 
 `mcp-catalog-compat` is the CLI identity. Unscoped `mcp-compat` is a crowded GitHub and package name. The GitHub slug can stay `mcp-compat`. Public commands use the GitHub package form above.
@@ -161,12 +161,12 @@ This is the first public product. 0.3 has the Action, `update`, the README first
 - Installable name `mcp-catalog-compat`, `bin`, zero runtime deps, `examples/` in the package.
 - README first screen: failing output, one `npx` command, one live `check`. Source install stays below. Keep the "what this is not" section.
 - npm keywords in query language. GitHub description and topics use the same search language.
-- Changelog names user-visible verdicts. Tagged release `v0.3.5`.
+- Changelog names user-visible verdicts. Tagged release `v0.4.0`.
 - Stable rule ids on every finding. Compatibility matrix, including `review`.
 - Issue template that requires baseline JSON, candidate JSON or a server command, expected verdict, and actual verdict.
 - Thin GitHub Action: committed baseline, start or point at the PR server, fail on `breaking`, print path and fix. Job summary. `pull_request`, never `pull_request_target`. Node 24. Fork PRs do not get write comments and do not receive repository secrets. Untrusted tool names are escaped so they cannot inject workflow commands.
 - `update` as the only baseline rewrite. `CI=true` refuses to write.
-- Unproven `$ref` / `anyOf` / unknown keywords stay `review`. Document that default CI will not fail on them.
+- Unproven `$ref` / unpaired composition / unknown keywords stay `review`. Document that default CI will not fail on them. Paired `oneOf` branches use the directional rules.
 - Dual-era capture, Windows spawn, secret redaction, and `review` for unproven schemas.
 - Demo fixtures for optional-add vs required-add. Recorded CLI output is in [docs/demo.md](docs/demo.md).
 - Distinct exit codes: `0` pass, `1` findings, `2` could not run.

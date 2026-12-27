@@ -2,7 +2,7 @@
 
 This page records the CLI output from the bundled fixtures and the three-commit demo servers. Capture lists tools. It does not call them.
 
-Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. `compare examples/...` does the same. `demo live` snapshots the bundled servers and runs the three-commit check without a clone. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
+Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. `compare examples/...` does the same. `demo live` snapshots the bundled servers and runs the three-commit check without a clone. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
 
 ## Fixture split
 
@@ -58,7 +58,7 @@ Exit `0`. `--fail-on review` exits `1`.
 The demo servers live in `examples/demo/`. Copy each revision onto the same `server.mjs` path so the lockfile launch profile stays the same. A `git diff` of `tools/list` fails on B and C. Directional `check` fails only on B. C stays green by default; `--fail-on review` fails because the description changed.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo live
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo live
 ```
 
 From a local build, the same three-commit loop is:

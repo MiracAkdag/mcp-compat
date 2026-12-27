@@ -2,14 +2,14 @@
 
 Pin yesterday's catalog in git. On every pull request, check today's server against that file. Fail the job when a yesterday caller can no longer call today's tools.
 
-The GitHub repository is `MiracAkdag/mcp-compat`. The CLI name is `mcp-catalog-compat`. Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat`.
+The GitHub repository is `MiracAkdag/mcp-compat`. The CLI name is `mcp-catalog-compat`. Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat`.
 
 ## Commit a baseline
 
 Capture the catalog on a developer machine, then commit the file:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
 git add mcp-tools.json
 git commit -m "Record MCP tools/list baseline"
 ```
@@ -27,8 +27,8 @@ node dist/cli.js snapshot --out mcp-tools.json -- node server.js
 CI runs `check` against the committed baseline and the pull request's server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check mcp-tools.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
 ```
 
 `check` lists `tools/list` and compares. It does not call tools. It does not write `mcp-tools.json`.
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.5
+      - uses: MiracAkdag/mcp-compat@v0.4.0
         with:
           baseline: mcp-tools.json
           command: node server.js
@@ -83,7 +83,8 @@ Untrusted tool names and descriptions are data. Reports must not turn that text 
 | Optional input added | pass | pass |
 | Required input added | fail | fail |
 | Description rewritten | pass (`review`) | fail |
-| Unproven `$ref` or `oneOf` | pass (`review`) | fail |
+| Required field added inside a paired `oneOf` branch | fail | fail |
+| Unproven `$ref` | pass (`review`) | fail |
 
 Exit codes: `0` pass, `1` findings at the fail level, `2` could not run.
 

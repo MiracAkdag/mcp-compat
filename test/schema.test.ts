@@ -165,10 +165,112 @@ describe("compareSchema", () => {
     expect(findings.some((finding) => finding.message.includes("branch counts differ"))).toBe(true);
   });
 
-  it("keeps oneOf changes as review unless the JSON is identical", () => {
-    const findings = compare({ oneOf: [{ type: "string" }] }, { oneOf: [{ type: "number" }] });
+  it("flags a required field added inside a oneOf branch as breaking", () => {
+    const findings = compare(
+      {
+        oneOf: [
+          { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+          { type: "null" },
+        ],
+      },
+      {
+        oneOf: [
+          {
+            type: "object",
+            properties: { id: { type: "string" }, url: { type: "string" } },
+            required: ["id", "url"],
+          },
+          { type: "null" },
+        ],
+      },
+      "output",
+    );
     expect(findings).toContainEqual(
-      expect.objectContaining({ code: "COMPOSITION_CHANGED", severity: "review" }),
+      expect.objectContaining({ code: "OUTPUT_PROPERTY_ADDED", severity: "compatible" }),
+    );
+
+    const removed = compare(
+      {
+        oneOf: [
+          {
+            type: "object",
+            properties: { id: { type: "string" }, url: { type: "string" } },
+            required: ["id", "url"],
+          },
+          { type: "null" },
+        ],
+      },
+      {
+        oneOf: [
+          { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+          { type: "null" },
+        ],
+      },
+      "output",
+    );
+    expect(removed).toContainEqual(
+      expect.objectContaining({ code: "OUTPUT_REQUIRED_REMOVED", severity: "breaking" }),
+    );
+
+    const inputFindings = compare(
+      {
+        oneOf: [{ type: "object", properties: { q: { type: "string" } }, required: ["q"] }],
+      },
+      {
+        oneOf: [
+          {
+            type: "object",
+            properties: { q: { type: "string" }, workspace: { type: "string" } },
+            required: ["q", "workspace"],
+          },
+        ],
+      },
+    );
+    expect(inputFindings).toContainEqual(
+      expect.objectContaining({ code: "REQUIRED_ADDED", severity: "breaking" }),
+    );
+  });
+
+  it("flags a not-schema that rejects fewer values as breaking for callers", () => {
+    const findings = compare(
+      { not: { type: "string" } },
+      { not: { type: ["string", "number"] } },
+    );
+    expect(findings.some((finding) => finding.severity === "breaking")).toBe(true);
+  });
+
+  it("flags a narrowed propertyNames enum as breaking", () => {
+    const findings = compare(
+      { type: "object", propertyNames: { type: "string", enum: ["a", "b"] } },
+      { type: "object", propertyNames: { type: "string", enum: ["a"] } },
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({ code: "ENUM_NARROWED", severity: "breaking" }),
+    );
+  });
+
+  it("treats an x-mcp-header mapping change as review", () => {
+    const findings = compare(
+      { type: "string", "x-mcp-header": "owner" },
+      { type: "string", "x-mcp-header": "repo" },
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({ code: "MCP_HEADER_CHANGED", severity: "review" }),
+    );
+    expect(findings.some((finding) => finding.code === "UNKNOWN_KEYWORD_CHANGED")).toBe(false);
+  });
+
+  it("flags dependentRequired added on input as breaking", () => {
+    const findings = compare(
+      { type: "object", properties: { a: { type: "string" }, b: { type: "string" } } },
+      {
+        type: "object",
+        properties: { a: { type: "string" }, b: { type: "string" } },
+        dependentRequired: { a: ["b"] },
+      },
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({ code: "DEPENDENT_REQUIRED_ADDED", severity: "breaking" }),
     );
   });
 

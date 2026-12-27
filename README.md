@@ -23,10 +23,10 @@ BREAKING OUTPUT_REQUIRED_REMOVED search_notes /tools/search_notes/outputSchema/p
 Install-free from GitHub, from any directory:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo breaking
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo live
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo live
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
 ```
 
 `demo`, `demo live`, and `compare examples/...` resolve the fixtures and demo servers bundled with the package. They do not need a clone. `demo live` snapshots the bundled server, checks the same catalog, then fails when a required field is added.
@@ -34,8 +34,8 @@ npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compa
 Capture a live catalog, then check the same server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
 ```
 
 The GitHub repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The CLI name is `mcp-catalog-compat`. Public commands use the GitHub `--package=` form above.
@@ -51,10 +51,10 @@ This is a directional contract check. Input schemas are judged from the caller's
 | Only the tool description is rewritten | [`examples/description-only.json`](examples/description-only.json) | pass; the finding is `review` |
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo optional-add
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo breaking
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo description-only
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo live
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo optional-add
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo description-only
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo live
 ```
 
 `--fail-on review` fails the description rewrite. Default CI fails only on `breaking`. The full matrix, including rows that stay `review`, is in [docs/compatibility.md](docs/compatibility.md). Search-oriented notes on `tools/list` breaks live in [docs/breaking-changes.md](docs/breaking-changes.md).
@@ -71,14 +71,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.5
+      - uses: MiracAkdag/mcp-compat@v0.4.0
         with:
           baseline: mcp-tools.json
           command: node server.js
           fail-on: breaking
 ```
 
-Use `command` for a stdio server, or `url` for Streamable HTTP. Trigger the workflow with `pull_request`. See [docs/ci.md](docs/ci.md) for the committed-baseline recipe, fork pull requests, and why CI must not rewrite the baseline. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) into the server repo and delete the `if: false` guard. Pin `uses:` to `v0.3.5` or a commit SHA. The Action builds the checker from that tag.
+Use `command` for a stdio server, or `url` for Streamable HTTP. Trigger the workflow with `pull_request`. See [docs/ci.md](docs/ci.md) for the committed-baseline recipe, fork pull requests, and why CI must not rewrite the baseline. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) into the server repo and delete the `if: false` guard. Pin `uses:` to `v0.4.0` or a commit SHA. The Action builds the checker from that tag.
 
 ## What this is not
 
@@ -110,19 +110,19 @@ Recorded fixture and three-commit output is in [docs/demo.md](docs/demo.md). Sea
 ## Usage
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare baseline.json candidate.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare baseline.json candidate.json --json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare baseline.json candidate.json --fail-on review
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare baseline.json candidate.json --markdown
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat compare baseline.json candidate.json --sarif
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --fail-on review
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --markdown
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --sarif
 
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat snapshot --out baseline.json -- npx -y some-mcp-server
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check baseline.json --fail-on review -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat check baseline.json --http https://example.com/mcp
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat update baseline.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat host baseline.json candidate.json --host claude-code --server-key notes
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat behavior --allow search_notes -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out baseline.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check baseline.json --fail-on review -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check baseline.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat update baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat host baseline.json candidate.json --host claude-code --server-key notes
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat behavior --allow search_notes -- node server.js
 ```
 
 Accepted catalog files:
@@ -152,16 +152,17 @@ Rewrite a committed baseline only after a reviewed change, on a developer machin
 | Input enum or bounds widened | compatible |
 | Output type, enum, or bounds widened | review |
 | Description, title, or annotation changed | review |
-| `oneOf` / unproven `$ref` / unknown keyword changed | review |
+| `oneOf` branch required field added | breaking |
+| Unproven `$ref` / unknown keyword changed | review |
 
-Same-document local `$ref` values that point at `#/$defs/Name` or `#/definitions/Name` are inlined, then the existing rules run. Remote, recursive, or unresolvable refs stay `review`. Composition the checker cannot prove is `review`, never a silent pass.
+Same-document local `$ref` values that point at `#/$defs/Name` or `#/definitions/Name` are inlined, then the existing rules run. `oneOf` branches are compared pairwise when the branch counts match. Remote, recursive, or unresolvable refs stay `review`. Composition the checker cannot prove is `review`, never a silent pass.
 
 ## Library
 
 Install the GitHub package, then import:
 
 ```bash
-npm install github:MiracAkdag/mcp-compat#v0.3.5
+npm install github:MiracAkdag/mcp-compat#v0.4.0
 ```
 
 ```ts

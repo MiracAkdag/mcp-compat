@@ -39,11 +39,15 @@ const KNOWN = new Set([
   "maxLength",
   "pattern",
   "items",
+  "prefixItems",
   "minItems",
   "maxItems",
   "properties",
   "required",
   "additionalProperties",
+  "unevaluatedProperties",
+  "propertyNames",
+  "dependentRequired",
   "anyOf",
   "oneOf",
   "allOf",
@@ -54,10 +58,11 @@ const KNOWN = new Set([
   "if",
   "then",
   "else",
+  "x-mcp-header",
 ]);
 
 const LOCAL_DEF_REF = /^#\/(\$defs|definitions)\/([^/]+)$/;
-const UNPROVEN = ["oneOf", "not", "if", "then", "else", "$dynamicRef"];
+const UNPROVEN = ["if", "then", "else", "$dynamicRef"];
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -185,7 +190,7 @@ function main() {
   );
   lines.push("");
   lines.push(
-    "A schema is unclassified when it uses `oneOf`, `not`, `if` / `then` / `else`, `$dynamicRef`, a `$ref` that is not a same-document `#/$defs` or `#/definitions` pointer, or a keyword outside the compatibility subset. Unclassified does not mean the catalog is invalid. It means a later compare of that schema can stay `review`.",
+    "A schema is unclassified when it uses `$dynamicRef`, a `$ref` that is not a same-document `#/$defs` or `#/definitions` pointer, `if` / `then` / `else` whose condition is not proven identical across a later compare, or a keyword outside the compatibility subset. Unclassified does not mean the catalog is invalid. It means a later compare of that schema can stay `review`.",
   );
   lines.push("");
   lines.push("Capture lists `tools/list` only. It does not call tools. Official and third-party registry sites are not scraped.");

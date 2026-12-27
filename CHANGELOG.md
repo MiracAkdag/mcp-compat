@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- `oneOf` branches are compared pairwise when the branch counts match. A required field added inside a `oneOf` branch is breaking for callers. A required output field dropped inside a `oneOf` branch fails default CI.
+- `not` compares inner schemas in reverse, so a constraint that starts rejecting more values is breaking.
+- `propertyNames`, `prefixItems`, `dependentRequired`, and `unevaluatedProperties` use the directional schema rules.
+- `x-mcp-header` is a known MCP annotation. An unchanged mapping is silent. A changed mapping is `MCP_HEADER_CHANGED` review.
+- Official GitHub MCP `2.4.2` schemas in the pinned corpus are classified. Public pins move to `v0.4.0`.
+
 ## 0.3.5
 
 - `demo live` snapshots the bundled demo server, checks the same catalog, fails when a required field is added, passes an optional add, and fails the description rewrite at `--fail-on review`.

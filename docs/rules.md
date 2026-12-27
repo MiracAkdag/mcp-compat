@@ -117,12 +117,21 @@ A newly added property’s own schema is not walked; the add is reported once. A
 
 Same-document `$ref` values that point at `#/$defs/Name` or `#/definitions/Name` are inlined before the other schema rules run. Recursive, remote, or otherwise unresolvable refs stay `COMPOSITION_CHANGED`.
 
-`anyOf` and `allOf` are compared pairwise when both sides have the same number of branches. Branches are sorted by canonical JSON first. A missing list, a different branch count, or a non-schema branch is `COMPOSITION_CHANGED`.
+`anyOf`, `allOf`, and `oneOf` are compared pairwise when both sides have the same number of branches. Branches are sorted by canonical JSON first. A missing list, a different branch count, or a non-schema branch is `COMPOSITION_CHANGED`. `not` compares the inner schemas in reverse. `propertyNames`, `prefixItems`, `dependentRequired`, and `unevaluatedProperties` use the directional schema rules.
 
 | Code | Severity | Direction | Meaning |
 | --- | --- | --- | --- |
-| `COMPOSITION_CHANGED` | review | input / output | `anyOf`, `allOf`, `oneOf`, `not`, `$ref`, `if`, `then`, or `else` could not be proven. Includes uninlinable refs and unpaired composition. |
+| `COMPOSITION_CHANGED` | review | input / output | `anyOf`, `allOf`, `oneOf`, `$ref`, `if`, `then`, or `else` could not be proven. Includes uninlinable refs and unpaired composition. |
 | `UNKNOWN_KEYWORD_CHANGED` | review | input / output | A keyword outside the compatibility subset changed. |
+| `MCP_HEADER_CHANGED` | review | input | `x-mcp-header` mapping changed. Tool arguments stay the same; Streamable HTTP header routing may not. |
+| `NOT_ADDED` | breaking | input / output | Candidate adds a `not` constraint. |
+| `NOT_REMOVED` | input: compatible; output: review | input / output | Candidate removes a `not` constraint. |
+| `DEPENDENT_REQUIRED_ADDED` | breaking | input | A property now requires another property when present. |
+| `DEPENDENT_REQUIRED_REMOVED` | compatible | input | A property no longer requires another property when present. |
+| `OUTPUT_DEPENDENT_REQUIRED_ADDED` | compatible | output | Output now guarantees a dependent required field. |
+| `OUTPUT_DEPENDENT_REQUIRED_REMOVED` | breaking | output | Output no longer guarantees a dependent required field. |
+| `UNEVALUATED_PROPERTIES_CLOSED` | input: breaking; output: review | input / output | Candidate sets `unevaluatedProperties` to `false`. |
+| `UNEVALUATED_PROPERTIES_OPENED` | input: compatible; output: review | input / output | Candidate no longer sets `unevaluatedProperties` to `false`. |
 
 Annotation keywords that do not affect the verdict when they change: `title`, `description`, `examples`, `default`, `$comment`, `$schema`, `$id`, `deprecated`, `readOnly`, `writeOnly`. These apply inside a JSON Schema. A tool-level `description`, `title`, or `icons` still emits the matching tool code. `$defs` and `definitions` are known keywords; a `$defs`-only edit is not `UNKNOWN_KEYWORD_CHANGED`.
 

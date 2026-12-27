@@ -5,7 +5,7 @@ Searchers usually arrive here after an MCP client failed with no type error: a t
 `mcp-catalog-compat` asks one question: given the catalog a client used yesterday, can that client still call the catalog the server exposes today?
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo breaking
 ```
 
 The GitHub repository is `MiracAkdag/mcp-compat`. The CLI name is `mcp-catalog-compat`. Public commands use the GitHub `--package=` form.
@@ -44,7 +44,7 @@ A raw `tools/list` diff treats every edit as equal. MCP callers do not.
 That split is the product:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat demo
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo
 ```
 
 Optional add passes. Required add fails. Description rewrite is `review`. Default CI fails only on `breaking`. Use `--fail-on review` to gate description drift.
@@ -65,7 +65,7 @@ Exit codes: `0` pass, `1` findings at the fail level, `2` could not run.
 
 If an enum shrink or a newly required field lives only inside `$defs`, a naive keyword walk can miss it. Local same-document `$ref` inlining is the prover for `#/$defs/Name` and `#/definitions/Name`. After a successful inline, the directional rules run on the inlined schema.
 
-Remote refs, recursive refs, unresolvable pointers, `oneOf`, and other unproven composition stay `review`. Default CI does not fail on `review`. Details are in [compatibility.md](compatibility.md).
+Remote refs, recursive refs, unresolvable pointers, and other unproven composition stay `review`. A required field added inside a paired `oneOf` branch is breaking. Default CI does not fail on `review`. Details are in [compatibility.md](compatibility.md).
 
 ## CI for MCP breaking changes
 
@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.5
+      - uses: MiracAkdag/mcp-compat@v0.4.0
         with:
           baseline: mcp-tools.json
           command: node server.js

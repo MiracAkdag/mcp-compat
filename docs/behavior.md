@@ -5,8 +5,8 @@
 The CLI command is:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat behavior --allow search_notes -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.5 mcp-catalog-compat behavior --allow search_notes --call -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat behavior --allow search_notes -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat behavior --allow search_notes --call -- node server.js
 ```
 
 The first command is a dry run. The second invokes only the allowlisted tool. The same check is available as the library API `runBehaviorCheck`. It is not a YAML runner, and it does not generate argument fuzz.

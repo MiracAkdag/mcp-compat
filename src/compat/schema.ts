@@ -130,6 +130,7 @@ function walk(baseline: Schema, candidate: Schema, path: string, ctx: Ctx): void
   compareArray(oldSchema, newSchema, path, ctx);
   compareObject(oldSchema, newSchema, path, ctx);
   compareComposition(oldSchema, newSchema, path, ctx);
+  compareMcpHeader(oldSchema, newSchema, path, ctx);
   compareUnknownKeywords(oldSchema, newSchema, path, ctx);
 }
 
@@ -491,10 +492,78 @@ function compareArray(
   path: string,
   ctx: Ctx,
 ): void {
-  if (!("items" in baseline) && !("items" in candidate)) return;
-  const oldItems = (baseline.items ?? true) as Schema;
-  const newItems = (candidate.items ?? true) as Schema;
+  comparePrefixItems(baseline, candidate, path, ctx);
+
+  const oldPrefix = asArray(baseline.prefixItems);
+  const newPrefix = asArray(candidate.prefixItems);
+  if (!("items" in baseline) && !("items" in candidate) && !oldPrefix && !newPrefix) return;
+
+  const oldItems = (("items" in baseline ? baseline.items : true) ?? true) as Schema;
+  const newItems = (("items" in candidate ? candidate.items : true) ?? true) as Schema;
   walk(oldItems, newItems, `${path}/items`, ctx);
+}
+
+function comparePrefixItems(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldPrefix = asArray(baseline.prefixItems);
+  const newPrefix = asArray(candidate.prefixItems);
+  if (!oldPrefix && !newPrefix) return;
+
+  const oldItems = (("items" in baseline ? baseline.items : true) ?? true) as Schema;
+  const newItems = (("items" in candidate ? candidate.items : true) ?? true) as Schema;
+  const oldCount = oldPrefix?.length ?? 0;
+  const newCount = newPrefix?.length ?? 0;
+  const shared = Math.min(oldCount, newCount);
+
+  for (let index = 0; index < shared; index += 1) {
+    const oldSlot = (oldPrefix?.[index] ?? true) as Schema;
+    const newSlot = (newPrefix?.[index] ?? true) as Schema;
+    if (!isSchema(oldSlot) || !isSchema(newSlot)) {
+      push(
+        ctx,
+        "review",
+        "COMPOSITION_CHANGED",
+        `${path}/prefixItems/${index}`,
+        "prefixItems entries are not comparable schemas.",
+      );
+      continue;
+    }
+    walk(oldSlot, newSlot, `${path}/prefixItems/${index}`, ctx);
+  }
+
+  for (let index = shared; index < newCount; index += 1) {
+    const newSlot = (newPrefix?.[index] ?? true) as Schema;
+    if (!isSchema(newSlot)) {
+      push(
+        ctx,
+        "review",
+        "COMPOSITION_CHANGED",
+        `${path}/prefixItems/${index}`,
+        "prefixItems entries are not comparable schemas.",
+      );
+      continue;
+    }
+    walk(oldItems, newSlot, `${path}/prefixItems/${index}`, ctx);
+  }
+
+  for (let index = shared; index < oldCount; index += 1) {
+    const oldSlot = (oldPrefix?.[index] ?? true) as Schema;
+    if (!isSchema(oldSlot)) {
+      push(
+        ctx,
+        "review",
+        "COMPOSITION_CHANGED",
+        `${path}/prefixItems/${index}`,
+        "prefixItems entries are not comparable schemas.",
+      );
+      continue;
+    }
+    walk(oldSlot, newItems, `${path}/prefixItems/${index}`, ctx);
+  }
 }
 
 function compareObject(
@@ -617,6 +686,114 @@ function compareObject(
   } else if (isSchema(oldAdditional) && isSchema(newAdditional) && oldAdditional !== true && newAdditional !== true) {
     walk(oldAdditional, newAdditional, `${path}/additionalProperties`, ctx);
   }
+
+  compareUnevaluatedProperties(baseline, candidate, path, ctx);
+  comparePropertyNames(baseline, candidate, path, ctx);
+  compareDependentRequired(baseline, candidate, path, ctx);
+}
+
+function compareUnevaluatedProperties(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldValue = baseline.unevaluatedProperties;
+  const newValue = candidate.unevaluatedProperties;
+  if (oldValue === undefined && newValue === undefined) return;
+  if (oldValue !== false && newValue === false) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "breaking" : "review",
+      "UNEVALUATED_PROPERTIES_CLOSED",
+      `${path}/unevaluatedProperties`,
+      "Candidate now rejects unevaluated properties.",
+    );
+    return;
+  }
+  if (oldValue === false && newValue !== false) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "compatible" : "review",
+      "UNEVALUATED_PROPERTIES_OPENED",
+      `${path}/unevaluatedProperties`,
+      "Candidate now accepts unevaluated properties.",
+    );
+    return;
+  }
+  if (isSchema(oldValue) && isSchema(newValue) && oldValue !== true && newValue !== true) {
+    walk(oldValue, newValue, `${path}/unevaluatedProperties`, ctx);
+  }
+}
+
+function comparePropertyNames(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  if (!("propertyNames" in baseline) && !("propertyNames" in candidate)) return;
+  const oldNames = (("propertyNames" in baseline ? baseline.propertyNames : true) ?? true) as Schema;
+  const newNames = (("propertyNames" in candidate ? candidate.propertyNames : true) ?? true) as Schema;
+  walk(oldNames, newNames, `${path}/propertyNames`, ctx);
+}
+
+function compareDependentRequired(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldDeps = asStringListMap(baseline.dependentRequired);
+  const newDeps = asStringListMap(candidate.dependentRequired);
+  if (!oldDeps && !newDeps) return;
+
+  const keys = new Set([...Object.keys(oldDeps ?? {}), ...Object.keys(newDeps ?? {})]);
+  for (const key of keys) {
+    const oldRequired = new Set(oldDeps?.[key] ?? []);
+    const newRequired = new Set(newDeps?.[key] ?? []);
+    for (const name of newRequired) {
+      if (oldRequired.has(name)) continue;
+      if (ctx.direction === "input") {
+        push(
+          ctx,
+          "breaking",
+          "DEPENDENT_REQUIRED_ADDED",
+          `${path}/dependentRequired/${escapePointer(key)}`,
+          `Property "${key}" now also requires "${name}". Callers that omit it will fail.`,
+          `Keep "${name}" optional when "${key}" is present, or ship a new tool name.`,
+        );
+      } else {
+        push(
+          ctx,
+          "compatible",
+          "OUTPUT_DEPENDENT_REQUIRED_ADDED",
+          `${path}/dependentRequired/${escapePointer(key)}`,
+          `Output field "${key}" now also guarantees "${name}".`,
+        );
+      }
+    }
+    for (const name of oldRequired) {
+      if (newRequired.has(name)) continue;
+      if (ctx.direction === "input") {
+        push(
+          ctx,
+          "compatible",
+          "DEPENDENT_REQUIRED_REMOVED",
+          `${path}/dependentRequired/${escapePointer(key)}`,
+          `Property "${key}" no longer requires "${name}".`,
+        );
+      } else {
+        push(
+          ctx,
+          "breaking",
+          "OUTPUT_DEPENDENT_REQUIRED_REMOVED",
+          `${path}/dependentRequired/${escapePointer(key)}`,
+          `Output field "${key}" no longer guarantees "${name}".`,
+        );
+      }
+    }
+  }
 }
 
 function compareComposition(
@@ -627,21 +804,93 @@ function compareComposition(
 ): void {
   compareBranchList(baseline, candidate, path, ctx, "anyOf");
   compareBranchList(baseline, candidate, path, ctx, "allOf");
+  compareBranchList(baseline, candidate, path, ctx, "oneOf");
+  compareNot(baseline, candidate, path, ctx);
+  compareConditional(baseline, candidate, path, ctx);
+}
 
-  for (const key of ["oneOf", "not", "if", "then", "else"]) {
-    const oldHas = key in baseline;
-    const newHas = key in candidate;
-    if (!oldHas && !newHas) continue;
-    if (!sameJson(baseline[key], candidate[key])) {
-      push(
-        ctx,
-        "review",
-        "COMPOSITION_CHANGED",
-        `${path}/${key}`,
-        `${key} changed. Compatibility for ${key} is not proven automatically.`,
-      );
+function compareNot(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldHas = "not" in baseline;
+  const newHas = "not" in candidate;
+  if (!oldHas && !newHas) return;
+  if (oldHas && newHas) {
+    if (!isSchema(baseline.not) || !isSchema(candidate.not)) {
+      if (!sameJson(baseline.not, candidate.not)) {
+        push(
+          ctx,
+          "review",
+          "COMPOSITION_CHANGED",
+          `${path}/not`,
+          "not changed and cannot be compared as schemas.",
+        );
+      }
+      return;
     }
+    // `not` inverts the accepted set, so the inner schemas are compared in reverse.
+    walk(candidate.not as Schema, baseline.not as Schema, `${path}/not`, ctx);
+    return;
   }
+  if (!oldHas && newHas) {
+    push(
+      ctx,
+      "breaking",
+      "NOT_ADDED",
+      `${path}/not`,
+      "Candidate adds a not constraint that can reject previously accepted values.",
+    );
+    return;
+  }
+  push(
+    ctx,
+    ctx.direction === "input" ? "compatible" : "review",
+    "NOT_REMOVED",
+    `${path}/not`,
+    "Candidate removes the previous not constraint.",
+  );
+}
+
+function compareConditional(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const keys = ["if", "then", "else"] as const;
+  const changed = keys.some((key) => !sameJson(baseline[key], candidate[key]));
+  if (!changed) return;
+
+  if (sameJson(baseline.if, candidate.if) && "if" in baseline && "if" in candidate) {
+    for (const key of ["then", "else"] as const) {
+      if (!(key in baseline) && !(key in candidate)) continue;
+      if (isSchema(baseline[key] ?? true) && isSchema(candidate[key] ?? true)) {
+        walk((baseline[key] ?? true) as Schema, (candidate[key] ?? true) as Schema, `${path}/${key}`, ctx);
+        continue;
+      }
+      if (!sameJson(baseline[key], candidate[key])) {
+        push(
+          ctx,
+          "review",
+          "COMPOSITION_CHANGED",
+          `${path}/${key}`,
+          `${key} changed and cannot be compared as schemas.`,
+        );
+      }
+    }
+    return;
+  }
+
+  push(
+    ctx,
+    "review",
+    "COMPOSITION_CHANGED",
+    `${path}/if`,
+    "if / then / else changed and the condition itself is not identical, so compatibility is not proven automatically.",
+  );
 }
 
 function compareBranchList(
@@ -649,7 +898,7 @@ function compareBranchList(
   candidate: Record<string, unknown>,
   path: string,
   ctx: Ctx,
-  key: "anyOf" | "allOf",
+  key: "anyOf" | "allOf" | "oneOf",
 ): void {
   const oldHas = key in baseline;
   const newHas = key in candidate;
@@ -698,6 +947,22 @@ function compareBranchList(
   }
 }
 
+function compareMcpHeader(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  if (sameJson(baseline["x-mcp-header"], candidate["x-mcp-header"])) return;
+  push(
+    ctx,
+    "review",
+    "MCP_HEADER_CHANGED",
+    `${path}/x-mcp-header`,
+    "The Streamable HTTP header mapping for this parameter changed. Tool arguments stay the same; intermediaries that keyed off the header may not.",
+  );
+}
+
 function compareUnknownKeywords(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
@@ -718,11 +983,15 @@ function compareUnknownKeywords(
     "maxLength",
     "pattern",
     "items",
+    "prefixItems",
     "minItems",
     "maxItems",
     "properties",
     "required",
     "additionalProperties",
+    "unevaluatedProperties",
+    "propertyNames",
+    "dependentRequired",
     "anyOf",
     "oneOf",
     "allOf",
@@ -733,6 +1002,7 @@ function compareUnknownKeywords(
     "if",
     "then",
     "else",
+    "x-mcp-header",
   ]);
 
   const keys = new Set([...Object.keys(baseline), ...Object.keys(candidate)]);
@@ -878,6 +1148,21 @@ function inlineChildren(
 
   if ("items" in next) {
     next.items = inlineMaybeSchema(next.items, root, stack, `${path}/items`, issues);
+  }
+  if ("prefixItems" in next) {
+    next.prefixItems = inlineMaybeSchema(next.prefixItems, root, stack, `${path}/prefixItems`, issues);
+  }
+  if ("propertyNames" in next) {
+    next.propertyNames = inlineMaybeSchema(next.propertyNames, root, stack, `${path}/propertyNames`, issues);
+  }
+  if ("unevaluatedProperties" in next && next.unevaluatedProperties !== false) {
+    next.unevaluatedProperties = inlineMaybeSchema(
+      next.unevaluatedProperties,
+      root,
+      stack,
+      `${path}/unevaluatedProperties`,
+      issues,
+    );
   }
   if ("additionalProperties" in next && next.additionalProperties !== false) {
     next.additionalProperties = inlineMaybeSchema(
@@ -1031,7 +1316,14 @@ function visitSchema(schema: Schema, visit: (node: Record<string, unknown>) => v
       if (isSchema(item)) visitSchema(item, visit);
     }
   }
+  if (Array.isArray(schema.prefixItems)) {
+    for (const item of schema.prefixItems) {
+      if (isSchema(item)) visitSchema(item, visit);
+    }
+  }
+  if (isSchema(schema.propertyNames)) visitSchema(schema.propertyNames, visit);
   if (isSchema(schema.additionalProperties)) visitSchema(schema.additionalProperties, visit);
+  if (isSchema(schema.unevaluatedProperties)) visitSchema(schema.unevaluatedProperties, visit);
   for (const key of ["not", "if", "then", "else"] as const) {
     if (isSchema(schema[key])) visitSchema(schema[key], visit);
   }
@@ -1101,6 +1393,15 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function asStringListMap(value: unknown): Record<string, string[]> | undefined {
+  if (!isRecord(value)) return undefined;
+  const mapped: Record<string, string[]> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    mapped[key] = asStringArray(entry);
+  }
+  return mapped;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
