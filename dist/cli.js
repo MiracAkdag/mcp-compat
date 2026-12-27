@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BehaviorError, runBehaviorCheck } from "./behavior.js";
@@ -536,8 +536,20 @@ function writeFailure(error, verbose) {
     process.stderr.write(`${String(error)}\n`);
     return 2;
 }
-const isDirectRun = process.argv[1] && /cli\.(js|ts)$/.test(process.argv[1].replaceAll("\\", "/"));
-if (isDirectRun) {
+export function isCliEntry(entry = process.argv[1], self = fileURLToPath(import.meta.url)) {
+    if (!entry)
+        return false;
+    try {
+        return realpathSync(entry) === realpathSync(self);
+    }
+    catch {
+        const normalized = entry.replaceAll("\\", "/");
+        return (/(?:^|\/)cli\.(?:js|ts)$/.test(normalized) ||
+            /(?:^|\/)mcp-catalog-compat(?:\.cmd)?$/.test(normalized) ||
+            /(?:^|\/)mcp-compat(?:\.cmd)?$/.test(normalized));
+    }
+}
+if (isCliEntry()) {
     void main(process.argv).then((code) => {
         process.exitCode = code;
     });

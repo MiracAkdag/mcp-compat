@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { main, resolveCatalogPath } from "../src/cli.js";
+import { isCliEntry, main, resolveCatalogPath } from "../src/cli.js";
 
 function example(name: string): string {
   return fileURLToPath(new URL(`../examples/${name}`, import.meta.url));
@@ -30,6 +30,14 @@ describe("compare CLI", () => {
     expect(result.stdout).toMatch(/update/);
     expect(result.stdout).toMatch(/host/);
     expect(result.stdout).toMatch(/behavior/);
+  });
+
+  it("treats npm bin shims as the CLI entry, not only dist/cli.js", () => {
+    const self = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+    expect(isCliEntry(self, self)).toBe(true);
+    expect(isCliEntry("/tmp/node_modules/.bin/mcp-catalog-compat", self)).toBe(true);
+    expect(isCliEntry("C:/repo/node_modules/.bin/mcp-catalog-compat.cmd", self)).toBe(true);
+    expect(isCliEntry("/tmp/node_modules/vitest/vitest.mjs", self)).toBe(false);
   });
 
   it("resolves bundled examples/ fixtures when the working directory has no copy", () => {

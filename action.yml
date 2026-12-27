@@ -31,7 +31,7 @@ inputs:
   version:
     description: GitHub fallback version if this Action checkout cannot build dist/cli.js. Prefer the Action tag itself.
     required: false
-    default: "0.3.2"
+    default: "0.3.3"
   github-token:
     description: >
       Token for a pull request comment on same-repository PRs.

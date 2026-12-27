@@ -28,8 +28,8 @@ node dist/cli.js compare corpus/pairs/server-github@2025.4.8.json corpus/pairs/g
 Keep the old name as an alias, or bump a major version and document the removal. Snapshot yesterday's catalog, then `check` today's server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat check mcp-tools.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y some-mcp-server
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat check mcp-tools.json -- npx -y some-mcp-server
 ```
 
 A host can also hide a rename after rewriting names. See [Cursor MCP tool renamed](cursor-mcp-tool-renamed.md). The full matrix is in [compatibility.md](compatibility.md). The committed catalogs are in [corpus/README.md](../corpus/README.md).

@@ -105,7 +105,7 @@ export function resolveCliLaunch({
     }
   }
 
-  const version = (env.INPUT_VERSION ?? "0.3.2").trim() || "0.3.2";
+  const version = (env.INPUT_VERSION ?? "0.3.3").trim() || "0.3.3";
   if (!VERSION_RE.test(version)) {
     throw new Error(`Invalid version input: ${version}`);
   }

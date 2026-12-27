@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- The CLI starts when invoked through the npm bin shim `mcp-catalog-compat`, including Linux and macOS `npx` installs.
+- Public pins move to `v0.3.3`.
+
 ## 0.3.2
 
 - Public commands use the GitHub install form `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.2 mcp-catalog-compat`.
