@@ -5,13 +5,13 @@
 # untrusted fork code with a write token and repository secrets.
 #
 # Capture the baseline locally, then commit it:
-#   npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
+#   npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
 # CI runs `check` only. `check` starts the stdio command (or contacts `url`) and
 # lists tools. It never calls tools. It never runs `snapshot` or `update`.
 #
 # After copying:
 #   1. Delete the `if: ${{ false }}` guard so the job actually runs.
-#   2. Pin `uses:` to `v0.3.3` or a commit SHA of MiracAkdag/mcp-compat.
+#   2. Pin `uses:` to `v0.3.4` or a commit SHA of MiracAkdag/mcp-compat.
 #   3. Set `command` for a stdio server, or `url` for Streamable HTTP.
 #   4. Keep `permissions.contents: read`. `pull-requests: write` is only for
 #      comments on same-repository PRs. Fork PRs get a job summary only, and
@@ -38,16 +38,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - uses: MiracAkdag/mcp-compat@v0.3.3
+      - uses: MiracAkdag/mcp-compat@v0.3.4
         with:
           baseline: mcp-tools.json
           command: node server.js
           fail-on: breaking
-          version: 0.3.3
+          version: 0.3.4
           working-directory: .
       # Streamable HTTP instead of stdio:
       # - run: node server.js &
-      # - uses: MiracAkdag/mcp-compat@v0.3.3
+      # - uses: MiracAkdag/mcp-compat@v0.3.4
       #   with:
       #     baseline: mcp-tools.json
       #     url: http://127.0.0.1:3000/mcp

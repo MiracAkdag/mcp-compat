@@ -1,3 +1,4 @@
+import { stableStringify } from "../canonical.js";
 import { compareSchema } from "./schema.js";
 import type { CompareOptions, CompareResult, Finding, ToolDef } from "../types.js";
 
@@ -90,7 +91,7 @@ export function compareTools(
       });
     }
 
-    if (JSON.stringify(oldTool.title ?? null) !== JSON.stringify(newTool.title ?? null)) {
+    if (!sameJson(oldTool.title, newTool.title)) {
       findings.push({
         severity: "review",
         code: "TITLE_CHANGED",
@@ -100,7 +101,7 @@ export function compareTools(
       });
     }
 
-    if (JSON.stringify(oldTool.icons ?? null) !== JSON.stringify(newTool.icons ?? null)) {
+    if (!sameJson(oldTool.icons, newTool.icons)) {
       findings.push({
         severity: "review",
         code: "ICONS_CHANGED",
@@ -110,7 +111,7 @@ export function compareTools(
       });
     }
 
-    if (JSON.stringify(oldTool.annotations ?? null) !== JSON.stringify(newTool.annotations ?? null)) {
+    if (!sameJson(oldTool.annotations, newTool.annotations)) {
       findings.push({
         severity: "review",
         code: "ANNOTATIONS_CHANGED",
@@ -126,6 +127,10 @@ export function compareTools(
     baselineTools: baseline.length,
     candidateTools: candidate.length,
   };
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return stableStringify(left ?? null) === stableStringify(right ?? null);
 }
 
 export function worstSeverity(findings: Finding[]): "breaking" | "review" | "compatible" {

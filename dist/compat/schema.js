@@ -733,7 +733,7 @@ function isSchema(value) {
     return typeof value === "boolean" || isRecord(value);
 }
 function sameJson(a, b) {
-    return JSON.stringify(a) === JSON.stringify(b);
+    return canonicalKey(a) === canonicalKey(b);
 }
 function shortJson(value) {
     const text = JSON.stringify(value);

@@ -1116,7 +1116,7 @@ function isSchema(value: unknown): value is Schema {
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return canonicalKey(a) === canonicalKey(b);
 }
 
 function shortJson(value: unknown): string {

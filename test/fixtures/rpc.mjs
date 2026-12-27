@@ -22,6 +22,8 @@ export function tool(name, description) {
   return {
     name,
     description,
+    icons: [{ src: `https://example.test/${name}.png`, mimeType: "image/png", theme: "light" }],
+    annotations: { readOnlyHint: true, destructiveHint: false },
     inputSchema: {
       type: "object",
       properties: { q: { type: "string" } },

@@ -2,7 +2,7 @@
 
 This page records the CLI output from the bundled fixtures and the three-commit demo servers. Capture lists tools. It does not call them.
 
-Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. `compare examples/...` does the same. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
+Public commands use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat demo`, which resolves the bundled fixtures from any directory. `compare examples/...` does the same. From a local build, `node dist/cli.js demo` is the same command. The recorded blocks below are the underlying `compare` output.
 
 ## Fixture split
 

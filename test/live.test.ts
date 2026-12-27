@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli.js";
 import { HTTP_BODY_LIMIT_BYTES } from "../src/mcp/errors.js";
 import { buildChildEnv, resolveExecutable, resolveSpawn } from "../src/mcp/spawn.js";
-import { captureCatalog } from "../src/snapshot.js";
+import { compareTools } from "../src/compat/tools.js";
+import { loadToolsFile } from "../src/load.js";
+import { captureCatalog, writeCatalog } from "../src/snapshot.js";
 import { startLegacyHttp, startModernHttp, startUnauthorizedHttp } from "./fixtures/http-servers.mjs";
 
 function fixture(name: string): string {
@@ -41,6 +43,22 @@ describe("live catalog capture", () => {
       command: process.execPath,
       args: [fixture("modern-stdio.mjs")],
     });
+  });
+
+  it("keeps check green when a snapshot is compared with a fresh capture of the same server", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-recheck-"));
+    const out = join(dir, "mcp-tools.json");
+    const first = await captureCatalog({
+      transport: "stdio",
+      stdio: { command: process.execPath, args: [fixture("modern-stdio.mjs")] },
+    });
+    writeCatalog(out, first);
+    const second = await captureCatalog({
+      transport: "stdio",
+      stdio: { command: process.execPath, args: [fixture("modern-stdio.mjs")] },
+    });
+    const result = compareTools(loadToolsFile(out), second.tools);
+    expect(result.findings.filter((finding) => finding.severity !== "compatible")).toEqual([]);
   });
 
   it("fails when two tools/list drains disagree", async () => {

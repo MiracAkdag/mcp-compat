@@ -1,3 +1,4 @@
+import { stableStringify } from "../canonical.js";
 import { compareSchema } from "./schema.js";
 const DEFAULT_INPUT = { type: "object" };
 export function compareTools(baseline, candidate, options = {}) {
@@ -65,7 +66,7 @@ export function compareTools(baseline, candidate, options = {}) {
                 message: `Description of "${name}" changed. Models choose tools from this text, so the call pattern can change even when the schema does not.`,
             });
         }
-        if (JSON.stringify(oldTool.title ?? null) !== JSON.stringify(newTool.title ?? null)) {
+        if (!sameJson(oldTool.title, newTool.title)) {
             findings.push({
                 severity: "review",
                 code: "TITLE_CHANGED",
@@ -74,7 +75,7 @@ export function compareTools(baseline, candidate, options = {}) {
                 message: `Title of "${name}" changed. Hosts and models may present this label to the caller.`,
             });
         }
-        if (JSON.stringify(oldTool.icons ?? null) !== JSON.stringify(newTool.icons ?? null)) {
+        if (!sameJson(oldTool.icons, newTool.icons)) {
             findings.push({
                 severity: "review",
                 code: "ICONS_CHANGED",
@@ -83,7 +84,7 @@ export function compareTools(baseline, candidate, options = {}) {
                 message: `Icons of "${name}" changed. Hosts may present different artwork for this tool.`,
             });
         }
-        if (JSON.stringify(oldTool.annotations ?? null) !== JSON.stringify(newTool.annotations ?? null)) {
+        if (!sameJson(oldTool.annotations, newTool.annotations)) {
             findings.push({
                 severity: "review",
                 code: "ANNOTATIONS_CHANGED",
@@ -98,6 +99,9 @@ export function compareTools(baseline, candidate, options = {}) {
         baselineTools: baseline.length,
         candidateTools: candidate.length,
     };
+}
+function sameJson(left, right) {
+    return stableStringify(left ?? null) === stableStringify(right ?? null);
 }
 export function worstSeverity(findings) {
     if (findings.some((finding) => finding.severity === "breaking"))

@@ -181,6 +181,35 @@ describe("compareTools", () => {
     );
   });
 
+  it("ignores key order in icons and annotations", () => {
+    const baseline = [
+      tool({
+        name: "ping",
+        icons: [{ mimeType: "image/png", src: "https://example.test/ping.png", theme: "light" }],
+        annotations: { readOnlyHint: true, destructiveHint: false },
+      }),
+    ];
+    const candidate = [
+      tool({
+        name: "ping",
+        icons: [{ theme: "light", src: "https://example.test/ping.png", mimeType: "image/png" }],
+        annotations: { destructiveHint: false, readOnlyHint: true },
+      }),
+    ];
+    const result = compareTools(baseline, candidate);
+    expect(result.findings.filter((finding) => finding.severity !== "compatible")).toEqual([]);
+  });
+
+  it("reports an icon source change as review", () => {
+    const result = compareTools(
+      [tool({ name: "ping", icons: [{ src: "https://example.test/old.png" }] })],
+      [tool({ name: "ping", icons: [{ src: "https://example.test/new.png" }] })],
+    );
+    expect(result.findings).toContainEqual(
+      expect.objectContaining({ code: "ICONS_CHANGED", severity: "review" }),
+    );
+  });
+
   it("reports a tool title change as review", () => {
     const result = compareTools(
       [tool({ name: "ping", title: "Ping" })],

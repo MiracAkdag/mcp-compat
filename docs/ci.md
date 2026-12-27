@@ -9,7 +9,7 @@ The GitHub repository is `MiracAkdag/mcp-compat`. The CLI and `npx` name are `mc
 Capture the catalog on a developer machine, then commit the file:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
 git add mcp-tools.json
 git commit -m "Record MCP tools/list baseline"
 ```
@@ -27,8 +27,8 @@ node dist/cli.js snapshot --out mcp-tools.json -- node server.js
 CI runs `check` against the committed baseline and the pull request's server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat check mcp-tools.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.3 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.3.4 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
 ```
 
 `check` lists `tools/list` and compares. It does not call tools. It does not write `mcp-tools.json`.
@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.3.3
+      - uses: MiracAkdag/mcp-compat@v0.3.4
         with:
           baseline: mcp-tools.json
           command: node server.js

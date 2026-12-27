@@ -190,6 +190,16 @@ describe("compareSchema", () => {
     );
   });
 
+  it("ignores object key order in enum values", () => {
+    const findings = compare(
+      { type: "object", enum: [{ b: 2, a: 1 }] },
+      { type: "object", enum: [{ a: 1, b: 2 }] },
+    );
+    expect(findings.filter((finding) => finding.code === "ENUM_NARROWED" || finding.code === "ENUM_WIDENED")).toEqual(
+      [],
+    );
+  });
+
   it("keeps output enum widening as review", () => {
     const findings = compare(
       { type: "string", enum: ["plain"] },

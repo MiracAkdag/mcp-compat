@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- `check` treats snapshot lockfiles and a fresh live capture as the same catalog when only JSON key order differs. Tool `icons` and `annotations` no longer appear as review findings on an unchanged server.
+- Public pins move to `v0.3.4`.
+
 ## 0.3.3
 
 - The CLI starts when invoked through the npm bin shim `mcp-catalog-compat`, including Linux and macOS `npx` installs.
