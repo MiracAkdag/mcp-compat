@@ -17,11 +17,44 @@ const TIMEOUT_MS = 20_000;
 const CHECK_DEADLINE_MS = 90_000;
 const ERROR_CAP = 400;
 
+const AWS_MARKETPLACE_TOOLS = [
+  "get_aws_marketplace_related_solutions",
+  "get_aws_marketplace_solution",
+  "research_aws_marketplace_solution",
+];
+
+/**
+ * Documented breaks against frozen corpus baselines, keyed by corpus file.
+ * A server is KNOWN_BREAKING only when its breaking findings are exactly the
+ * listed (code, tool) pairs, and each path agrees when both sides name one.
+ * Any other breaking finding keeps the server BREAKING.
+ */
+export const KNOWN_BREAKS = Object.freeze({
+  "http-aws-marketplace.json": Object.freeze({
+    server: "AWS Marketplace",
+    date: "2026-12-28",
+    doc: "docs/aws-marketplace-regex-break.md",
+    run: "52289468353",
+    runUrl: "https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353",
+    summary: "solution_ids pattern narrowed to ^prodview-[a-z0-9]{13,14}$",
+    findings: Object.freeze(
+      AWS_MARKETPLACE_TOOLS.map((tool) =>
+        Object.freeze({
+          code: "PATTERN_NARROWED",
+          tool,
+          path: `/tools/${tool}/inputSchema/properties/solution_ids/items`,
+        }),
+      ),
+    ),
+  }),
+});
+
 const HELP = `drift-check — re-check pinned corpus catalogs against live public servers
 
 Usage:
   node scripts/drift-check.mjs [--http|--all] [--filter <substring>] [--dry-run]
                               [--out <report.md>] [--json-out <report.json>]
+                              [--known-breaks <json>]
 
   --http           Check public Streamable HTTP pins only (default)
   --all            Check HTTP pins plus pinned npm/Python stdio servers
@@ -29,11 +62,17 @@ Usage:
   --dry-run        List targets and check commands without hitting the network
   --out <file>     Write a Markdown report
   --json-out <file> Write a JSON report
+  --known-breaks <json>
+                   Replace the built-in KNOWN_BREAKS map with a JSON file or
+                   inline JSON object keyed by corpus file. {} disables it.
+                   Each entry: { doc, date?, run?, runUrl?, summary?,
+                   findings: [{ code, tool, path? }] }
 
 Exit codes:
-  0  every selected server was checked and none drifted breaking
-  1  at least one server has breaking drift
-  2  usage, missing index, or missing dist/cli.js
+  0  every selected server was checked and none has new breaking drift
+     (KNOWN_BREAKING servers are reported and do not fail the run)
+  1  at least one server has new breaking drift
+  2  usage, invalid --known-breaks, missing index, or missing dist/cli.js
 `;
 
 export function selectTargets(index, options = {}) {
@@ -59,7 +98,7 @@ export function selectTargets(index, options = {}) {
   return targets;
 }
 
-export function classifyResult(result) {
+export function classifyResult(result, options = {}) {
   if (!result || typeof result !== "object") {
     return captureError("check produced no result");
   }
@@ -76,11 +115,69 @@ export function classifyResult(result) {
       return captureError(stringifyError(result.error ?? result.stderr ?? `check exited ${result.exitCode}`));
     }
     if (result.summary || Array.isArray(result.findings)) {
-      return classifyReport(result);
+      return applyKnownBreaks(classifyReport(result), knownBreakContext(result, options));
     }
     return captureError(stringifyError(result.error ?? result.stderr ?? "check produced no JSON report"));
   }
-  return classifyReport(report);
+  return applyKnownBreaks(classifyReport(report), knownBreakContext(result, options));
+}
+
+/**
+ * Reclassify BREAKING as KNOWN_BREAKING only when the corpus file is listed
+ * and the live breaking findings are exactly the documented pairs.
+ */
+export function applyKnownBreaks(classified, options = {}) {
+  if (!classified || classified.verdict !== "BREAKING") return classified;
+  const file = typeof options.file === "string" ? options.file : "";
+  if (!file) return classified;
+
+  const knownBreaks = options.knownBreaks === undefined ? KNOWN_BREAKS : options.knownBreaks;
+  const entry = lookupKnownBreak(knownBreaks, file);
+  if (!entry) return classified;
+
+  const breakingFindings = breakingFindingsOf(classified);
+  if (!knownBreakMatches(breakingFindings, entry.findings)) return classified;
+
+  return {
+    ...classified,
+    verdict: "KNOWN_BREAKING",
+    knownBreak: knownBreakMeta(entry),
+  };
+}
+
+export function loadKnownBreaks(spec) {
+  if (spec && typeof spec === "object" && !Array.isArray(spec)) {
+    return normalizeKnownBreaks(spec);
+  }
+  if (typeof spec !== "string" || spec.trim() === "") {
+    throw new Error("--known-breaks needs a JSON file or inline JSON object.");
+  }
+
+  const trimmed = spec.trim();
+  let parsed;
+  if (trimmed.startsWith("{")) {
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (error) {
+      throw new Error(`Invalid --known-breaks JSON: ${stringifyError(error)}`);
+    }
+  } else {
+    const filePath = resolve(trimmed);
+    if (!existsSync(filePath)) {
+      throw new Error(`--known-breaks file not found: ${trimmed}`);
+    }
+    try {
+      parsed = JSON.parse(readFileSync(filePath, "utf8"));
+    } catch (error) {
+      throw new Error(`Invalid --known-breaks file ${trimmed}: ${stringifyError(error)}`);
+    }
+  }
+  return normalizeKnownBreaks(parsed);
+}
+
+export function driftExitCode(report) {
+  const breaking = Number(report?.summary?.breaking ?? 0);
+  return breaking > 0 ? 1 : 0;
 }
 
 export function formatDriftMarkdown(report) {
@@ -104,7 +201,7 @@ export function formatDriftMarkdown(report) {
   lines.push(`Mode: ${mode === "all" ? "HTTP + npm/Python stdio" : "HTTP only"}`);
   if (dryRun) lines.push("Dry run: commands were listed; no server was contacted.");
   lines.push(
-    `Summary: ${counts.UNCHANGED} unchanged, ${counts.REVIEW} review, ${counts.BREAKING} breaking, ${counts.CAPTURE_ERROR} capture error`,
+    `Summary: ${counts.UNCHANGED} unchanged, ${counts.REVIEW} review, ${counts.BREAKING} breaking, ${counts.KNOWN_BREAKING} known breaking, ${counts.CAPTURE_ERROR} capture error`,
   );
   lines.push("");
   lines.push("| Server | Verdict | Breaking | Review |");
@@ -125,24 +222,41 @@ export function formatDriftMarkdown(report) {
     lines.push("");
     lines.push("## Breaking drift");
     for (const server of breaking) {
+      appendBreakingSection(lines, server, "Breaking findings were reported, but none carried a certified witness payload.");
+    }
+  }
+
+  const knownBreaking = servers.filter((server) => server.verdict === "KNOWN_BREAKING");
+  if (knownBreaking.length > 0) {
+    lines.push("");
+    lines.push("## Known breaking drift");
+    lines.push("");
+    lines.push(
+      "Documented incidents against frozen corpus baselines. These stay listed here and do not fail the run. A new or different break still fails.",
+    );
+    for (const server of knownBreaking) {
       lines.push("");
       lines.push(`### ${markdownCell(server.name ?? "unknown")}`);
       lines.push("");
-      const witnesses = certifiedWitnesses(server);
-      if (witnesses.length === 0) {
-        lines.push("Breaking findings were reported, but none carried a certified witness payload.");
-        continue;
+      const known = server.knownBreak && typeof server.knownBreak === "object" ? server.knownBreak : {};
+      if (typeof known.date === "string" && known.date) {
+        lines.push(`Known break since ${markdownCell(known.date)}.`);
       }
-      lines.push("Certified witness payloads:");
-      for (const witness of witnesses) {
-        const label = [witness.code, witness.tool, witness.path].filter(Boolean).join(" ");
-        lines.push("");
-        lines.push(`**${markdownCell(label || "certified witness")}**`);
-        lines.push("");
-        lines.push("```json");
-        lines.push(escapeMarkdownFence(witnessJson(witness.witness)));
-        lines.push("```");
+      if (typeof known.summary === "string" && known.summary) {
+        lines.push(markdownCell(known.summary));
       }
+      if (typeof known.doc === "string" && known.doc) {
+        lines.push(`Document: ${markdownLink(known.doc, known.doc)}`);
+      }
+      if (typeof known.run === "string" && known.run) {
+        const runLabel = `run ${known.run}`;
+        const runHref = typeof known.runUrl === "string" && known.runUrl ? known.runUrl : "";
+        lines.push(runHref ? `Drift ${markdownLink(runLabel, runHref)}` : `Drift ${markdownCell(runLabel)}`);
+      } else if (typeof known.runUrl === "string" && known.runUrl) {
+        lines.push(`Drift run: ${markdownLink(known.runUrl, known.runUrl)}`);
+      }
+      lines.push("");
+      appendWitnesses(lines, server, "Known breaking findings were reported, but none carried a certified witness payload.");
     }
   }
 
@@ -189,6 +303,7 @@ export function parseArgs(argv) {
     filter: "",
     out: undefined,
     jsonOut: undefined,
+    knownBreaks: undefined,
     help: false,
   };
 
@@ -235,6 +350,15 @@ export function parseArgs(argv) {
         return { error: "--json-out needs a file path." };
       }
       args.jsonOut = value;
+      i += 1;
+      continue;
+    }
+    if (token === "--known-breaks") {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("-")) {
+        return { error: "--known-breaks needs a JSON file or inline JSON object." };
+      }
+      args.knownBreaks = value;
       i += 1;
       continue;
     }
@@ -379,11 +503,156 @@ function certifiedWitnesses(server) {
 }
 
 function countVerdicts(servers) {
-  const counts = { UNCHANGED: 0, REVIEW: 0, BREAKING: 0, CAPTURE_ERROR: 0 };
+  const counts = { UNCHANGED: 0, REVIEW: 0, BREAKING: 0, KNOWN_BREAKING: 0, CAPTURE_ERROR: 0 };
   for (const server of servers) {
     if (server?.verdict && counts[server.verdict] !== undefined) counts[server.verdict] += 1;
   }
   return counts;
+}
+
+function knownBreakContext(result, options) {
+  return {
+    file: typeof options?.file === "string" ? options.file : result?.file,
+    knownBreaks: options?.knownBreaks,
+  };
+}
+
+function lookupKnownBreak(knownBreaks, file) {
+  if (!knownBreaks || typeof knownBreaks !== "object") return undefined;
+  if (knownBreaks[file]) return knownBreaks[file];
+  const base = file.replaceAll("\\", "/").split("/").pop();
+  return base ? knownBreaks[base] : undefined;
+}
+
+function knownBreakMeta(entry) {
+  return {
+    server: entry.server,
+    date: entry.date,
+    doc: entry.doc,
+    run: entry.run,
+    runUrl: entry.runUrl,
+    summary: entry.summary,
+  };
+}
+
+function breakingFindingsOf(classified) {
+  const findings = Array.isArray(classified?.findings) ? classified.findings : [];
+  return findings.filter((finding) => finding && finding.severity === "breaking");
+}
+
+function pathsAgree(left, right) {
+  if (typeof left !== "string" || left.length === 0) return true;
+  if (typeof right !== "string" || right.length === 0) return true;
+  return left === right;
+}
+
+function findingsMatch(live, known) {
+  if (!live || !known) return false;
+  if (live.code !== known.code) return false;
+  if (String(live.tool ?? "") !== String(known.tool ?? "")) return false;
+  return pathsAgree(live.path, known.path);
+}
+
+function knownBreakMatches(liveFindings, knownFindings) {
+  if (!Array.isArray(knownFindings) || knownFindings.length === 0) return false;
+  if (!Array.isArray(liveFindings) || liveFindings.length !== knownFindings.length) return false;
+  const used = knownFindings.map(() => false);
+  for (const live of liveFindings) {
+    const index = knownFindings.findIndex((known, i) => !used[i] && findingsMatch(live, known));
+    if (index < 0) return false;
+    used[index] = true;
+  }
+  return true;
+}
+
+function normalizeKnownBreaks(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("--known-breaks must be a JSON object keyed by corpus file.");
+  }
+  const normalized = {};
+  for (const [file, entry] of Object.entries(parsed)) {
+    if (!file) {
+      throw new Error("--known-breaks entries need a corpus file key.");
+    }
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`--known-breaks entry for ${file} must be an object.`);
+    }
+    if (typeof entry.doc !== "string" || entry.doc.trim() === "") {
+      throw new Error(`--known-breaks entry for ${file} needs a doc path.`);
+    }
+    if (!Array.isArray(entry.findings) || entry.findings.length === 0) {
+      throw new Error(`--known-breaks entry for ${file} needs a non-empty findings list.`);
+    }
+    const findings = entry.findings.map((finding, index) => {
+      if (!finding || typeof finding !== "object") {
+        throw new Error(`--known-breaks finding ${index} for ${file} must be an object.`);
+      }
+      if (typeof finding.code !== "string" || finding.code.trim() === "") {
+        throw new Error(`--known-breaks finding ${index} for ${file} needs a code.`);
+      }
+      if (typeof finding.tool !== "string" || finding.tool.trim() === "") {
+        throw new Error(`--known-breaks finding ${index} for ${file} needs a tool.`);
+      }
+      const item = { code: finding.code, tool: finding.tool };
+      if (typeof finding.path === "string" && finding.path.length > 0) item.path = finding.path;
+      return Object.freeze(item);
+    });
+    normalized[file] = Object.freeze({
+      server: typeof entry.server === "string" ? entry.server : undefined,
+      date: typeof entry.date === "string" ? entry.date : undefined,
+      doc: entry.doc,
+      run: typeof entry.run === "string" ? entry.run : undefined,
+      runUrl: typeof entry.runUrl === "string" ? entry.runUrl : undefined,
+      summary: typeof entry.summary === "string" ? entry.summary : undefined,
+      findings: Object.freeze(findings),
+    });
+  }
+  return Object.freeze(normalized);
+}
+
+function appendBreakingSection(lines, server, emptyWitnessMessage) {
+  lines.push("");
+  lines.push(`### ${markdownCell(server.name ?? "unknown")}`);
+  lines.push("");
+  appendWitnesses(lines, server, emptyWitnessMessage);
+}
+
+function appendWitnesses(lines, server, emptyWitnessMessage) {
+  const witnesses = certifiedWitnesses(server);
+  if (witnesses.length === 0) {
+    lines.push(emptyWitnessMessage);
+    return;
+  }
+  lines.push("Certified witness payloads:");
+  for (const witness of witnesses) {
+    const label = [witness.code, witness.tool, witness.path].filter(Boolean).join(" ");
+    lines.push("");
+    lines.push(`**${markdownCell(label || "certified witness")}**`);
+    lines.push("");
+    lines.push("```json");
+    lines.push(escapeMarkdownFence(witnessJson(witness.witness)));
+    lines.push("```");
+  }
+}
+
+function markdownLink(label, href) {
+  const safeHref = markdownHref(href);
+  const safeLabel = markdownCell(label);
+  if (!safeHref) return safeLabel;
+  return `[${safeLabel}](${safeHref})`;
+}
+
+function markdownHref(value) {
+  const href = String(value ?? "").trim();
+  if (!href) return "";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^https?:\/\//i.test(href)) return "";
+  return href
+    .replaceAll("\\", "/")
+    .replaceAll(" ", "%20")
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29")
+    .replaceAll("\r", "")
+    .replaceAll("\n", "");
 }
 
 function markdownCell(value) {
@@ -554,6 +823,7 @@ function emptyServerRow(target, classified, extra = {}) {
     breaking: classified.breaking,
     review: classified.review,
     witnesses: classified.witnesses,
+    knownBreak: classified.knownBreak,
     error: classified.error,
     ...extra,
   };
@@ -572,6 +842,7 @@ function buildReport({ mode, filter, dryRun, servers }) {
       unchanged: counts.UNCHANGED,
       review: counts.REVIEW,
       breaking: counts.BREAKING,
+      knownBreaking: counts.KNOWN_BREAKING,
       captureError: counts.CAPTURE_ERROR,
     },
     servers,
@@ -590,6 +861,17 @@ async function main() {
     process.stdout.write(HELP);
     process.exitCode = 0;
     return;
+  }
+
+  let knownBreaks = KNOWN_BREAKS;
+  if (args.knownBreaks !== undefined) {
+    try {
+      knownBreaks = loadKnownBreaks(args.knownBreaks);
+    } catch (error) {
+      process.stderr.write(`${stringifyError(error)}\n`);
+      process.exitCode = 2;
+      return;
+    }
   }
 
   let index;
@@ -636,7 +918,7 @@ async function main() {
       let classified;
       try {
         const raw = await runCheck(target);
-        classified = classifyResult(raw);
+        classified = classifyResult(raw, { file: target.file, knownBreaks });
       } catch (error) {
         classified = classifyResult({ captureError: true, error });
       }
@@ -673,8 +955,7 @@ async function main() {
     process.stdout.write(markdown);
   }
 
-  const breaking = report.summary.breaking;
-  process.exitCode = breaking > 0 ? 1 : 0;
+  process.exitCode = driftExitCode(report);
 }
 
 function isMain() {

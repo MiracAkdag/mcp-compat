@@ -172,7 +172,7 @@ Schema-compare soundness is measured by the seeded differential fuzzer in `test/
 
 Hard invariants: an Ajv-confirmed input break (`old` accepts, `new` rejects) or output break (`new` accepts, `old` rejects) must not be reported as `compatible`, and every `witnessCertified` finding must distinguish the original unmodified schemas. `test/corpus.test.ts` re-checks those certified witnesses on the labeled pairs and records exact catalog-only breaking, review, and compatible counts.
 
-The seeded differential fuzzer currently certifies 101/101 (100.0%) of breaking witnesses against the independent Ajv oracle.
+The seeded differential fuzzer (including `pattern` mutations) currently certifies **201/214 (93.9%)** of breaking witnesses against the independent Ajv oracle across 1,000 pairs (146/1,000 Ajv-confirmed breaks, 14.6% oracle coverage, 0 observed silent FNs and 0 false witnesses under the sample oracle).
 
 This corpus holds 29 unique `tools/list` snapshots: npm JS/TS pins and pairs, the official Go GitHub MCP binary, pinned Python PyPI servers, and public Streamable HTTP catalogs.
 
@@ -180,7 +180,7 @@ This corpus holds 29 unique `tools/list` snapshots: npm JS/TS pins and pairs, th
 
 - No Rust or Java MCP servers are captured yet. Those language corpora are planned milestones.
 - Auth-gated SaaS endpoints are not captured. The committed HTTP snapshots are public Streamable HTTP servers that listed tools without secrets.
-- No chain of five or more consecutive releases of one server is committed yet.
+- Consecutive-release chains under `corpus/chains/`: `mcp-server-git` (`2026.11.27` through `2026.12.25`) and `@playwright/mcp` (`0.0.84` through `0.0.88`). Each chain has five published versions.
 - No human-annotated issue URLs are attached to labeled pairs yet.
 
 ## Skipped captures

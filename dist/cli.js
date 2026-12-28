@@ -8162,6 +8162,7 @@ import {
   rmSync,
   writeFileSync as writeFileSync2
 } from "node:fs";
+import { validateHeaderValue } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname as dirname2, join as join2, relative, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8174,11 +8175,11 @@ function compareCodeUnits(a, b) {
 function sortKeys(value) {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (value && typeof value === "object") {
-    const record = value;
+    const record2 = value;
     const sorted = /* @__PURE__ */ Object.create(null);
-    for (const key of Object.keys(record).sort(compareCodeUnits)) {
+    for (const key of Object.keys(record2).sort(compareCodeUnits)) {
       Object.defineProperty(sorted, key, {
-        value: sortKeys(record[key]),
+        value: sortKeys(record2[key]),
         enumerable: true,
         writable: true,
         configurable: true
@@ -8480,23 +8481,23 @@ function loadCatalogFile(path, options = {}) {
 function catalogFromUnknown(value, tools) {
   const loaded = { tools };
   if (!value || typeof value !== "object" || Array.isArray(value)) return loaded;
-  const record = value;
-  if (typeof record.format === "string") loaded.format = record.format;
-  if (typeof record.protocolVersion === "string") loaded.protocolVersion = record.protocolVersion;
-  if (record.era === "modern" || record.era === "legacy") loaded.era = record.era;
-  if (typeof record.hash === "string") loaded.hash = record.hash;
-  const serverInfo = readServerInfo(record.serverInfo);
+  const record2 = value;
+  if (typeof record2.format === "string") loaded.format = record2.format;
+  if (typeof record2.protocolVersion === "string") loaded.protocolVersion = record2.protocolVersion;
+  if (record2.era === "modern" || record2.era === "legacy") loaded.era = record2.era;
+  if (typeof record2.hash === "string") loaded.hash = record2.hash;
+  const serverInfo = readServerInfo(record2.serverInfo);
   if (serverInfo) loaded.serverInfo = serverInfo;
-  const capabilities = readCapabilities(record.capabilities);
+  const capabilities = readCapabilities(record2.capabilities);
   if (capabilities) loaded.capabilities = capabilities;
-  if (typeof record.instructions === "string") loaded.instructions = record.instructions;
-  const pagination = readPagination(record.pagination);
+  if (typeof record2.instructions === "string") loaded.instructions = record2.instructions;
+  const pagination = readPagination(record2.pagination);
   if (pagination) loaded.pagination = pagination;
-  const cache = readCache(record.cache);
+  const cache = readCache(record2.cache);
   if (cache) loaded.cache = cache;
-  const launch = readLaunch(record.launch);
+  const launch = readLaunch(record2.launch);
   if (launch) loaded.launch = launch;
-  const auth = readAuth(record.auth);
+  const auth = readAuth(record2.auth);
   if (auth) loaded.auth = auth;
   if (loaded.hash !== void 0) {
     loaded.hashValid = verifyLockfileHash(loaded).ok;
@@ -8505,10 +8506,10 @@ function catalogFromUnknown(value, tools) {
 }
 function readServerInfo(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  const record = value;
-  if (typeof record.name !== "string" || record.name.length === 0) return void 0;
-  const info = { name: record.name };
-  if (typeof record.version === "string") info.version = record.version;
+  const record2 = value;
+  if (typeof record2.name !== "string" || record2.name.length === 0) return void 0;
+  const info = { name: record2.name };
+  if (typeof record2.version === "string") info.version = record2.version;
   return info;
 }
 function readCapabilities(value) {
@@ -8517,52 +8518,52 @@ function readCapabilities(value) {
 }
 function readPagination(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  const record = value;
-  if (typeof record.pages !== "number" || !Number.isFinite(record.pages)) return void 0;
-  if (typeof record.complete !== "boolean") return void 0;
-  return { pages: record.pages, complete: record.complete };
+  const record2 = value;
+  if (typeof record2.pages !== "number" || !Number.isFinite(record2.pages)) return void 0;
+  if (typeof record2.complete !== "boolean") return void 0;
+  return { pages: record2.pages, complete: record2.complete };
 }
 function readLaunch(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  const record = value;
-  if (record.transport !== "stdio" && record.transport !== "http") return void 0;
-  const launch = { transport: record.transport };
-  if (typeof record.command === "string") launch.command = record.command;
-  if (Array.isArray(record.args) && record.args.every((item) => typeof item === "string")) {
-    launch.args = record.args;
+  const record2 = value;
+  if (record2.transport !== "stdio" && record2.transport !== "http") return void 0;
+  const launch = { transport: record2.transport };
+  if (typeof record2.command === "string") launch.command = record2.command;
+  if (Array.isArray(record2.args) && record2.args.every((item) => typeof item === "string")) {
+    launch.args = record2.args;
   }
-  if (typeof record.cwd === "string") launch.cwd = record.cwd;
-  if (typeof record.url === "string") launch.url = record.url;
+  if (typeof record2.cwd === "string") launch.cwd = record2.cwd;
+  if (typeof record2.url === "string") launch.url = record2.url;
   return launch;
 }
 function readAuth(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  const record = value;
+  const record2 = value;
   const auth = {};
-  if (Array.isArray(record.envNames) && record.envNames.every((item) => typeof item === "string")) {
-    auth.envNames = record.envNames;
+  if (Array.isArray(record2.envNames) && record2.envNames.every((item) => typeof item === "string")) {
+    auth.envNames = record2.envNames;
   }
-  if (Array.isArray(record.headerNames) && record.headerNames.every((item) => typeof item === "string")) {
-    auth.headerNames = record.headerNames;
+  if (Array.isArray(record2.headerNames) && record2.headerNames.every((item) => typeof item === "string")) {
+    auth.headerNames = record2.headerNames;
   }
   if (auth.envNames === void 0 && auth.headerNames === void 0) return void 0;
   return auth;
 }
 function readCache(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  const record = value;
+  const record2 = value;
   const cache = {};
-  if (typeof record.ttlMs === "number" && Number.isFinite(record.ttlMs)) cache.ttlMs = record.ttlMs;
-  if (typeof record.cacheScope === "string") cache.cacheScope = record.cacheScope;
+  if (typeof record2.ttlMs === "number" && Number.isFinite(record2.ttlMs)) cache.ttlMs = record2.ttlMs;
+  if (typeof record2.cacheScope === "string") cache.cacheScope = record2.cacheScope;
   if (cache.ttlMs === void 0 && cache.cacheScope === void 0) return void 0;
   return cache;
 }
 function extractTools(value) {
   if (Array.isArray(value)) return value;
   if (!value || typeof value !== "object") return null;
-  const record = value;
-  if (Array.isArray(record.tools)) return record.tools;
-  const result = record.result;
+  const record2 = value;
+  if (Array.isArray(record2.tools)) return record2.tools;
+  const result = record2.result;
   if (result && typeof result === "object" && !Array.isArray(result)) {
     const nested = result.tools;
     if (Array.isArray(nested)) return nested;
@@ -8612,9 +8613,9 @@ function clientMeta(protocolVersion) {
 }
 function readServerInfo2(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-  const record = value;
-  const nested = record["io.modelcontextprotocol/serverInfo"];
-  const source = nested && typeof nested === "object" && !Array.isArray(nested) ? nested : record;
+  const record2 = value;
+  const nested = record2["io.modelcontextprotocol/serverInfo"];
+  const source = nested && typeof nested === "object" && !Array.isArray(nested) ? nested : record2;
   if (typeof source.name !== "string" || source.name.length === 0) return void 0;
   const info = { name: source.name };
   if (typeof source.version === "string") info.version = source.version;
@@ -16260,6 +16261,8 @@ var DEFAULT_EXTRACT_MAX_BYTES = 20 * 1024 * 1024;
 var REDACTED_VALUE = "[redacted]";
 var MAX_DEPTH2 = 128;
 var MAX_EMBEDDED_ATTEMPTS = 8;
+var TRANSCRIPT_CONTAINERS = ["messages", "message", "content", "input", "output"];
+var LOG_WRAPPERS = ["request", "payload", "rpc", "body"];
 var ExtractError = class extends Error {
   constructor(message) {
     super(message);
@@ -16367,42 +16370,83 @@ function collectLine(line, collector) {
 function collect(value, collector, depth) {
   if (depth > MAX_DEPTH2) return 0;
   if (Array.isArray(value)) {
-    let found = 0;
-    for (const item of value) found += collect(item, collector, depth + 1);
-    return found;
+    let found2 = 0;
+    for (const item of value) found2 += collect(item, collector, depth + 1);
+    return found2;
   }
   if (!isPlainObject(value)) return 0;
-  if (own(value, "method") === "tools/call") {
-    const entry2 = toTrace(value, collector.stripKeys);
-    if (!entry2) return 0;
-    if (collector.dedupe) {
-      const signature = stableStringify([entry2.tool, entry2.arguments]);
-      if (collector.seen.has(signature)) {
-        collector.duplicatesRemoved += 1;
-        return 1;
-      }
-      collector.seen.add(signature);
-    }
-    collector.traces.push(entry2);
-    return 1;
+  if (own(value, "method") === "tools/call") return record(toTrace(value, collector.stripKeys), collector);
+  const type = own(value, "type");
+  if (type === "tool_use") {
+    return record(
+      buildTrace(own(value, "name"), own(value, "input"), optionalId(own(value, "id")), collector.stripKeys),
+      collector
+    );
   }
-  const messages = own(value, "messages");
-  if (Array.isArray(messages)) return collect(messages, collector, depth + 1);
-  return 0;
+  if (type === "function_call") {
+    return record(
+      buildTrace(
+        own(value, "name"),
+        parseFunctionArguments(own(value, "arguments")),
+        optionalId(own(value, "call_id")),
+        collector.stripKeys
+      ),
+      collector
+    );
+  }
+  let found = 0;
+  for (const key of TRANSCRIPT_CONTAINERS) {
+    const child = own(value, key);
+    if (Array.isArray(child) || isPlainObject(child)) found += collect(child, collector, depth + 1);
+  }
+  for (const key of LOG_WRAPPERS) {
+    const raw = own(value, key);
+    const child = typeof raw === "string" ? parseJsonContainer(raw.trim()) : raw;
+    if (Array.isArray(child) || isPlainObject(child)) found += collect(child, collector, depth + 1);
+  }
+  return found;
+}
+function record(entry2, collector) {
+  if (!entry2) return 0;
+  if (collector.dedupe) {
+    const signature = stableStringify([entry2.tool, entry2.arguments]);
+    if (collector.seen.has(signature)) {
+      collector.duplicatesRemoved += 1;
+      return 1;
+    }
+    collector.seen.add(signature);
+  }
+  collector.traces.push(entry2);
+  return 1;
+}
+function optionalId(id) {
+  if (typeof id === "string") return id;
+  if (typeof id === "number" && Number.isFinite(id)) return String(id);
+  return void 0;
+}
+function parseFunctionArguments(raw) {
+  if (typeof raw !== "string") return raw;
+  if (raw.trim().length === 0) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 function toTrace(message, stripKeys) {
   const params = own(message, "params");
   if (!isPlainObject(params)) return void 0;
-  const name = own(params, "name");
-  if (typeof name !== "string" || name.length === 0) return void 0;
-  const rawArgs = own(params, "arguments");
-  const args = rawArgs === void 0 ? {} : rawArgs;
-  if (!isPlainObject(args)) return void 0;
   const id = own(message, "id");
   let traceId;
   if (typeof id === "string") traceId = id;
   else if (typeof id === "number" && Number.isFinite(id)) traceId = String(id);
   else if (id !== void 0 && id !== null) return void 0;
+  return buildTrace(own(params, "name"), own(params, "arguments"), traceId, stripKeys);
+}
+function buildTrace(name, rawArgs, traceId, stripKeys) {
+  if (typeof name !== "string" || name.length === 0) return void 0;
+  const args = rawArgs === void 0 ? {} : rawArgs;
+  if (!isPlainObject(args)) return void 0;
   let cloned;
   try {
     cloned = cloneObject(args, stripKeys, 0);
@@ -16440,7 +16484,11 @@ function cloneValue(value, stripKeys, depth) {
 function shouldRedact(key, stripKeys) {
   if (stripKeys.length === 0) return false;
   const lower = key.toLowerCase();
-  return stripKeys.some((needle) => lower.includes(needle));
+  const segments = keySegments(key);
+  return stripKeys.some((needle) => lower === needle || segments.includes(needle));
+}
+function keySegments(key) {
+  return key.replace(new RegExp("([\\p{Ll}\\p{N}])(\\p{Lu})", "gu"), "$1_$2").replace(new RegExp("(\\p{Lu})(\\p{Lu}\\p{Ll})", "gu"), "$1_$2").split(/[^\p{L}\p{N}]+/u).filter((segment) => segment.length > 0).map((segment) => segment.toLowerCase());
 }
 function parseJsonContainer(text) {
   if (!text.startsWith("{") && !text.startsWith("[")) return void 0;
@@ -16701,19 +16749,19 @@ function loadHostCatalogFromUnknown(value, source) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new HostCatalogError(`${source}: expected { host, serverKey, tools }.`);
   }
-  const record = value;
-  if (!isHostId(record.host)) {
+  const record2 = value;
+  if (!isHostId(record2.host)) {
     throw new HostCatalogError(
       `${source}: host must be one of ${HOST_IDS.join(", ")}.`
     );
   }
-  if (typeof record.serverKey !== "string") {
+  if (typeof record2.serverKey !== "string") {
     throw new HostCatalogError(`${source}: serverKey must be a string.`);
   }
-  if (!Array.isArray(record.tools)) {
+  if (!Array.isArray(record2.tools)) {
     throw new HostCatalogError(`${source}: tools must be an array.`);
   }
-  const tools = record.tools.map((entry2, index) => {
+  const tools = record2.tools.map((entry2, index) => {
     if (!entry2 || typeof entry2 !== "object" || Array.isArray(entry2)) {
       throw new HostCatalogError(`${source}: tools[${index}] is not an object.`);
     }
@@ -16723,7 +16771,7 @@ function loadHostCatalogFromUnknown(value, source) {
     }
     return entry2;
   });
-  return { host: record.host, serverKey: record.serverKey, tools };
+  return { host: record2.host, serverKey: record2.serverKey, tools };
 }
 function resolveCollisions(survivors, findings) {
   const groups = /* @__PURE__ */ new Map();
@@ -16791,11 +16839,11 @@ function schemaHasRefOrDefs(schema) {
 function valueHasRefOrDefs(value) {
   if (!value || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(valueHasRefOrDefs);
-  const record = value;
-  if (Object.prototype.hasOwnProperty.call(record, "$ref") || Object.prototype.hasOwnProperty.call(record, "$defs") || Object.prototype.hasOwnProperty.call(record, "definitions")) {
+  const record2 = value;
+  if (Object.prototype.hasOwnProperty.call(record2, "$ref") || Object.prototype.hasOwnProperty.call(record2, "$defs") || Object.prototype.hasOwnProperty.call(record2, "definitions")) {
     return true;
   }
-  return Object.values(record).some(valueHasRefOrDefs);
+  return Object.values(record2).some(valueHasRefOrDefs);
 }
 function sanitizerFinding(host, originalName, assembledName, path) {
   return {
@@ -16930,29 +16978,29 @@ function validatePolicy(value, source) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new PolicyError(`${source}: policy must be a JSON object.`);
   }
-  const record = value;
-  rejectUnknownKeys(record, TOP_LEVEL_KEYS, source);
-  if (record.version !== 1) {
+  const record2 = value;
+  rejectUnknownKeys(record2, TOP_LEVEL_KEYS, source);
+  if (record2.version !== 1) {
     throw new PolicyError(`${source}: "version" must be 1.`);
   }
   const policy = { version: 1 };
-  if (record.failOn !== void 0) {
-    if (typeof record.failOn !== "string" || !FAIL_ON_VALUES.has(record.failOn)) {
+  if (record2.failOn !== void 0) {
+    if (typeof record2.failOn !== "string" || !FAIL_ON_VALUES.has(record2.failOn)) {
       throw new PolicyError(`${source}: "failOn" must be "breaking", "review", or "never".`);
     }
-    policy.failOn = record.failOn;
+    policy.failOn = record2.failOn;
   }
-  if (record.reportDescriptions !== void 0) {
-    if (typeof record.reportDescriptions !== "boolean") {
+  if (record2.reportDescriptions !== void 0) {
+    if (typeof record2.reportDescriptions !== "boolean") {
       throw new PolicyError(`${source}: "reportDescriptions" must be a boolean.`);
     }
-    policy.reportDescriptions = record.reportDescriptions;
+    policy.reportDescriptions = record2.reportDescriptions;
   }
-  if (record.waivers !== void 0) {
-    if (!Array.isArray(record.waivers)) {
+  if (record2.waivers !== void 0) {
+    if (!Array.isArray(record2.waivers)) {
       throw new PolicyError(`${source}: "waivers" must be an array.`);
     }
-    policy.waivers = record.waivers.map(
+    policy.waivers = record2.waivers.map(
       (entry2, index) => validateWaiver(entry2, `${source}: waivers[${index}]`)
     );
   }
@@ -16962,9 +17010,9 @@ function validateWaiver(value, source) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new PolicyError(`${source} must be an object.`);
   }
-  const record = value;
-  rejectUnknownKeys(record, WAIVER_KEYS, source);
-  const rule = requireNonEmptyString(record.rule, `${source}.rule`);
+  const record2 = value;
+  rejectUnknownKeys(record2, WAIVER_KEYS, source);
+  const rule = requireNonEmptyString(record2.rule, `${source}.rule`);
   if (rule === "*") {
     throw new PolicyError(
       `${source}.rule must name a specific finding code. Wildcard "*" is not allowed.`
@@ -16972,23 +17020,23 @@ function validateWaiver(value, source) {
   }
   const waiver = {
     rule,
-    owner: requireNonEmptyString(record.owner, `${source}.owner`),
-    expires: validateExpires(record.expires, `${source}.expires`),
-    reason: requireNonEmptyString(record.reason, `${source}.reason`)
+    owner: requireNonEmptyString(record2.owner, `${source}.owner`),
+    expires: validateExpires(record2.expires, `${source}.expires`),
+    reason: requireNonEmptyString(record2.reason, `${source}.reason`)
   };
-  if (record.tool !== void 0) {
-    waiver.tool = requireNonEmptyString(record.tool, `${source}.tool`);
+  if (record2.tool !== void 0) {
+    waiver.tool = requireNonEmptyString(record2.tool, `${source}.tool`);
   }
-  if (record.path !== void 0) {
-    waiver.path = requireNonEmptyString(record.path, `${source}.path`);
+  if (record2.path !== void 0) {
+    waiver.path = requireNonEmptyString(record2.path, `${source}.path`);
   }
-  if (record.adr !== void 0) {
-    waiver.adr = validateAdr(record.adr, `${source}.adr`);
+  if (record2.adr !== void 0) {
+    waiver.adr = validateAdr(record2.adr, `${source}.adr`);
   }
   return waiver;
 }
-function rejectUnknownKeys(record, allowed, source) {
-  for (const key of Object.keys(record)) {
+function rejectUnknownKeys(record2, allowed, source) {
+  for (const key of Object.keys(record2)) {
     if (!allowed.has(key)) {
       throw new PolicyError(`${source}: unknown key "${key}".`);
     }
@@ -17730,6 +17778,10 @@ Compare options:
 Live options:
   --http <url>           Capture a Streamable HTTP server
   --header <Name:Value>  Extra HTTP header; repeatable. Values are never printed
+  --header-env <Header-Name=ENV_VAR>
+                         Extra HTTP header whose value is read from ENV_VAR, so
+                         secrets stay off the command line; repeatable.
+                         Requires --http. Values are never printed
   --env <NAME[=VALUE]>   Extra process environment for a stdio server
   --out <file>           Write a canonical lockfile (snapshot)
   --timeout <ms>         Per-request timeout (default: 15000)
@@ -17751,11 +17803,14 @@ Replay:
   --json                 Print mcp-catalog-compat.replay.v1
 
 Extract traces:
-  extract-traces <log>   Extract tools/call requests from a JSONL, JSON, or mixed log
+  extract-traces <log>   Extract tools/call requests, Anthropic tool_use blocks, and
+                         OpenAI function_call items from a JSONL, JSON, or mixed log
                          into replay JSONL. Runs offline: never executes a tool and
                          never touches the network. Prints to stdout by default.
   --out <file>           Write the JSONL to a file. Refuses to overwrite a symlink
-  --strip-key <name>     Redact argument keys containing <name> (case-insensitive); repeatable
+  --strip-key <name>     Redact argument keys that equal <name> or contain it as a
+                         whole camelCase, snake_case, or kebab-case word
+                         (case-insensitive); repeatable
   --no-dedupe            Keep repeated calls with the same tool and arguments
 
 Everything after the first -- is passed to the spawned server and is never parsed as a CLI flag.
@@ -17788,6 +17843,7 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "--timeout",
   "--http",
   "--header",
+  "--header-env",
   "--env",
   "--out",
   "--allow",
@@ -17797,7 +17853,7 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "--policy",
   "--strip-key"
 ]);
-var REPEATABLE_VALUE_FLAGS = /* @__PURE__ */ new Set(["--header", "--env", "--allow", "--strip-key"]);
+var REPEATABLE_VALUE_FLAGS = /* @__PURE__ */ new Set(["--header", "--header-env", "--env", "--allow", "--strip-key"]);
 var COMMAND_FLAGS = {
   demo: /* @__PURE__ */ new Set(["--json", "--markdown", "--sarif", "--fail-on", "--ignore-descriptions", "--verbose", "--help", "-h"]),
   compare: /* @__PURE__ */ new Set([
@@ -17813,7 +17869,17 @@ var COMMAND_FLAGS = {
     "--help",
     "-h"
   ]),
-  snapshot: /* @__PURE__ */ new Set(["--http", "--header", "--env", "--out", "--timeout", "--verbose", "--help", "-h"]),
+  snapshot: /* @__PURE__ */ new Set([
+    "--http",
+    "--header",
+    "--header-env",
+    "--env",
+    "--out",
+    "--timeout",
+    "--verbose",
+    "--help",
+    "-h"
+  ]),
   check: /* @__PURE__ */ new Set([
     "--json",
     "--markdown",
@@ -17825,6 +17891,7 @@ var COMMAND_FLAGS = {
     "--strict-hash",
     "--http",
     "--header",
+    "--header-env",
     "--env",
     "--timeout",
     "--verbose",
@@ -17839,6 +17906,7 @@ var COMMAND_FLAGS = {
     "--ignore-descriptions",
     "--http",
     "--header",
+    "--header-env",
     "--env",
     "--timeout",
     "--verbose",
@@ -17869,6 +17937,7 @@ var COMMAND_FLAGS = {
     "--call",
     "--http",
     "--header",
+    "--header-env",
     "--env",
     "--timeout",
     "--verbose",
@@ -18518,6 +18587,10 @@ function readLiveOptions(parsed) {
     if (out) live2.out = out;
     return live2;
   }
+  if (parsed.flags.has("--header-env")) {
+    process.stderr.write("--header-env requires --http <url>.\n");
+    return 2;
+  }
   const env = readEnv(parsed);
   if (typeof env === "number") return env;
   const live = {
@@ -18539,6 +18612,32 @@ function readHeaders(parsed) {
       return 2;
     }
     headers[raw.slice(0, split).trim()] = raw.slice(split + 1).trim();
+  }
+  for (const raw of parsed.flags.get("--header-env") ?? []) {
+    const match = /^([!#$%&'*+.^_`|~0-9A-Za-z-]+)=([A-Za-z_][A-Za-z0-9_]*)$/.exec(raw);
+    if (!match) {
+      process.stderr.write("--header-env needs a Header-Name=ENV_VAR pair.\n");
+      return 2;
+    }
+    const name = match[1];
+    const envVar = match[2];
+    const value = Object.prototype.hasOwnProperty.call(process.env, envVar) ? process.env[envVar]?.trim() : void 0;
+    if (!value) {
+      process.stderr.write(`--header-env: environment variable ${envVar} is unset or empty.
+`);
+      return 2;
+    }
+    try {
+      validateHeaderValue(name, value);
+    } catch {
+      process.stderr.write(`--header-env: environment variable ${envVar} is not a valid HTTP header value.
+`);
+      return 2;
+    }
+    for (const existing of Object.keys(headers)) {
+      if (existing.toLowerCase() === name.toLowerCase()) delete headers[existing];
+    }
+    Object.defineProperty(headers, name, { value, enumerable: true, writable: true, configurable: true });
   }
   return headers;
 }
@@ -18585,8 +18684,8 @@ function tryLoadHostFile(path) {
     throw new LoadError(`${path}: file is not valid JSON.`);
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return void 0;
-  const record = parsed;
-  if (!("host" in record) && !("serverKey" in record)) return void 0;
+  const record2 = parsed;
+  if (!("host" in record2) && !("serverKey" in record2)) return void 0;
   return loadHostCatalogFromUnknown(parsed, path);
 }
 function commandFromServerArgs(serverArgs) {

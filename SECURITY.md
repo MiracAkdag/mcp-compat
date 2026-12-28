@@ -4,7 +4,7 @@
 
 ## Supported versions
 
-Security fixes land on current `main`. The supported release lines are **0.6.x**, **0.5.x**, and current `main`. Report the `package.json` version and the git SHA with the report.
+Security fixes land on current `main`. The supported release lines are **0.7.x**, **0.6.x**, **0.5.x**, and current `main`. Report the `package.json` version and the git SHA with the report.
 
 Older tagged lines (v0.4.x and earlier) receive fixes only when a report still applies to current `main`.
 

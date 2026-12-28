@@ -10,7 +10,7 @@ The closed inventory of keywords and catalog fields is `COMPLETENESS_LEDGER` in 
 
 **Input** (`tools/call` arguments): compatible only when every argument object accepted by the baseline is still accepted by the candidate. This is contravariance: the new server must be at least as accepting as the old one.
 
-**Output** (`structuredContent`): covariant. A tighter candidate result is a stronger guarantee the old reader can still consume (`number` → `integer`, a raised `minLength`, a narrowed enum). A lost required field, a type the old reader cannot consume, or an opened closed object is breaking. Widening is `review`, because an old reader that validates the previous schema may reject the new values.
+**Output** (`structuredContent`): covariant. A tighter candidate result is a stronger guarantee the old reader can still consume (`number` → `integer`, a raised `minLength`, a narrowed enum). A lost required field, a type the old reader cannot consume, or an opened closed object is breaking. When candidate outputs break the baseline contract — a widened type, enum, or bound that produces a value yesterday's reader schema rejects — the engine emits `OUTPUT_GUARANTEE_WEAKENED` (**breaking**, exit `1`) with a certified `output-violated` witness (since v0.5.0). Keyword-level codes such as `ENUM_WIDENED` may still appear as `review`; the certified break is what fails default CI.
 
 **Descriptions and host-facing labels:** `review`. The language model and the host are part of the caller.
 
@@ -66,7 +66,9 @@ Absent `taskSupport` is treated as `forbidden`.
 | Input `exclusiveMinimum` plus a stricter `minimum` | breaking |
 | Input `minLength` / `minItems` raised | breaking |
 | `pattern` added | breaking |
-| `pattern` changed | review |
+| `pattern` narrowed | breaking (`PATTERN_NARROWED`) |
+| `pattern` widened, or an equivalent rewrite | compatible (`PATTERN_WIDENED`, or no finding) |
+| `pattern` changed outside the supported regex fragment | review (`PATTERN_CHANGED`) |
 | `minContains` omitted while `contains` is present | treated as `1` |
 | `patternProperties` key removed on a closed object | breaking |
 | Known `format` added on input | breaking |
@@ -88,13 +90,15 @@ Absent `taskSupport` is treated as `forbidden`.
 | Optional field removed | review |
 | Output type narrowed to a subtype (`number` → `integer`) | compatible (stronger guarantee) |
 | Output type changed so old readers see a different JSON type | breaking |
-| Output type widened (`integer` → `number`, type removed, extra types) | review |
+| Output type widened (`integer` → `number`, type removed, extra types) | breaking (`OUTPUT_GUARANTEE_WEAKENED`) with certified `output-violated` witness |
 | Output enum narrowed or `enum` / `const` added | compatible (stronger guarantee) |
-| Output enum widened or removed | review |
+| Output enum widened or removed | breaking (`OUTPUT_GUARANTEE_WEAKENED`) with certified `output-violated` witness |
 | Output bounds tightened | compatible (stronger guarantee) |
-| Output bounds widened or removed | review |
+| Output bounds widened or removed | breaking (`OUTPUT_GUARANTEE_WEAKENED`) with certified `output-violated` witness |
 | Output `minLength` raised | compatible (stronger guarantee) |
-| Output `pattern` or `format` changed | review |
+| Output `pattern` widened | breaking (`PATTERN_WIDENED`) with certified `output-violated` witness |
+| Output `pattern` changed outside the supported regex fragment | review (`PATTERN_CHANGED`) |
+| Output `format` changed | review, or breaking (`OUTPUT_GUARANTEE_WEAKENED`) when Ajv certifies an `output-violated` witness |
 | `outputSchema` removed | breaking |
 | `outputSchema` added | review |
 | `additionalProperties` closed on output | review |
@@ -132,7 +136,7 @@ These changes need a human, `--fail-on review`, or a later prover:
 - Unknown keywords
 - `x-mcp-header` mapping changes
 - Tool or property descriptions
-- Output widening
+- Output widening that Ajv cannot certify with an `output-violated` witness
 - Annotations, titles, icons, and tool `_meta`
 
 A review finding is visible in the report. It is not treated as compatible.

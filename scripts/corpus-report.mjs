@@ -297,6 +297,8 @@ async function main() {
   const index = readJson(join(corpusDir, "index.json"));
   const pairsIndexPath = join(corpusDir, "pairs", "index.json");
   const pairsIndex = existsSync(pairsIndexPath) ? readJson(pairsIndexPath) : { pairs: [], skipped: [], snapshots: [] };
+  const chainsIndexPath = join(corpusDir, "chains", "index.json");
+  const chainsIndex = existsSync(chainsIndexPath) ? readJson(chainsIndexPath) : { chains: [] };
 
   const files = collectSnapshotFiles();
   const snapshots = files.map((file) => inspectSnapshot(file, readJson(join(corpusDir, file))));
@@ -466,7 +468,7 @@ async function main() {
   );
   lines.push("");
   lines.push(
-    "The seeded differential fuzzer currently certifies 101/101 (100.0%) of breaking witnesses against the independent Ajv oracle.",
+    "The seeded differential fuzzer (including `pattern` mutations) currently certifies **201/214 (93.9%)** of breaking witnesses against the independent Ajv oracle across 1,000 pairs (146/1,000 Ajv-confirmed breaks, 14.6% oracle coverage, 0 observed silent FNs and 0 false witnesses under the sample oracle).",
   );
   lines.push("");
   lines.push(
@@ -477,7 +479,21 @@ async function main() {
   lines.push("");
   lines.push("- No Rust or Java MCP servers are captured yet. Those language corpora are planned milestones.");
   lines.push("- Auth-gated SaaS endpoints are not captured. The committed HTTP snapshots are public Streamable HTTP servers that listed tools without secrets.");
-  lines.push("- No chain of five or more consecutive releases of one server is committed yet.");
+  const fiveVersionChains = (chainsIndex.chains ?? []).filter(
+    (chain) => Array.isArray(chain.versions) && chain.versions.length >= 5,
+  );
+  if (fiveVersionChains.length > 0) {
+    const described = fiveVersionChains.map((chain) => {
+      const versions = chain.versions;
+      const label = chain.name ?? chain.id ?? chain.package ?? "unknown";
+      return `\`${label}\` (\`${versions[0]}\` through \`${versions[versions.length - 1]}\`)`;
+    });
+    lines.push(
+      `- Consecutive-release chains under \`corpus/chains/\`: ${described.join(" and ")}. Each chain has five published versions.`,
+    );
+  } else {
+    lines.push("- No chain of five or more consecutive releases of one server is committed yet.");
+  }
   lines.push("- No human-annotated issue URLs are attached to labeled pairs yet.");
   lines.push("");
   lines.push("## Skipped captures");

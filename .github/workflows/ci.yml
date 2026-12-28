@@ -137,19 +137,15 @@ jobs:
             echo "expected breaking demo, bundled compare, and corpus pair to exit 1, got $breaking_demo, $breaking_compare, and $breaking_pair"
             exit 1
           fi
-          traces="$tmp/traces.jsonl"
-          cat > "$traces" <<'EOF'
-          {"id":"click-1","tool":"click","arguments":{"uid":"1_1"}}
-          {"id":"navigate-1","tool":"navigate_page","arguments":{"type":"url","url":"https://example.com"}}
-          EOF
-          npx --yes --package="$pkg" mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.7.0.json "$traces"
           set +e
-          replay_out="$(npx --yes --package="$pkg" mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json "$traces")"
+          npx --yes --package="$pkg" mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.7.0.json examples/traces.jsonl
+          replay_ok=$?
+          replay_out="$(npx --yes --package="$pkg" mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl)"
           breaking_replay=$?
           set -e
           printf '%s\n' "$replay_out"
-          if [ "$breaking_replay" -ne 1 ] || ! printf '%s\n' "$replay_out" | grep -q 'BROKEN INVALID_ARGUMENTS click'; then
-            echo "expected replay on chrome-devtools-mcp@1.8.0 to exit 1 with INVALID_ARGUMENTS, got $breaking_replay"
+          if [ "$replay_ok" -ne 0 ] || [ "$breaking_replay" -ne 1 ] || ! printf '%s\n' "$replay_out" | grep -q 'INVALID_ARGUMENTS'; then
+            echo "expected replay of bundled examples/traces.jsonl to exit 0 on chrome-devtools-mcp@1.7.0 and exit 1 with INVALID_ARGUMENTS on 1.8.0, got $replay_ok and $breaking_replay"
             exit 1
           fi
 

@@ -164,6 +164,107 @@ describe("extractTracesFromText", () => {
       duplicatesRemoved: 0,
     });
   });
+
+  it("redacts exact keys and whole camel/snake/kebab segments, not substrings", () => {
+    const log = jsonl(
+      call("search", {
+        token: "a",
+        api_token: "b",
+        accessToken: "c",
+        "x-token": "d",
+        TOKEN: "e",
+        max_tokens: 16,
+        tokenize: true,
+        tokenizer: "word",
+      }),
+    );
+
+    const result = extractTracesFromText(log, { stripKeys: ["token"] });
+    expect(result.traces[0]?.arguments).toEqual({
+      token: "[redacted]",
+      api_token: "[redacted]",
+      accessToken: "[redacted]",
+      "x-token": "[redacted]",
+      TOKEN: "[redacted]",
+      max_tokens: 16,
+      tokenize: true,
+      tokenizer: "word",
+    });
+  });
+
+  it("extracts Anthropic tool_use blocks from agent transcripts", () => {
+    const transcript = {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "clicking" },
+          { type: "tool_use", id: "toolu_1", name: "click", input: { uid: "1_1", token: "secret" } },
+          { type: "tool_use", name: "hover", input: { uid: "1_2" } },
+          { type: "tool_use", id: "bad", name: "", input: {} },
+          { type: "tool_use", id: "bad-args", name: "click", input: ["uid"] },
+        ],
+      },
+    };
+
+    const result = extractTracesFromText(JSON.stringify(transcript), { stripKeys: ["token"] });
+    expect(result.traces).toEqual([
+      { id: "toolu_1", tool: "click", arguments: { uid: "1_1", token: "[redacted]" } },
+      { tool: "hover", arguments: { uid: "1_2" } },
+    ]);
+  });
+
+  it("extracts OpenAI function_call items, including JSON-string arguments", () => {
+    const log = jsonl(
+      {
+        type: "function_call",
+        call_id: "call_1",
+        name: "click",
+        arguments: '{"uid":"1_1","api_token":"secret"}',
+      },
+      {
+        type: "function_call",
+        name: "hover",
+        arguments: { uid: "1_2" },
+      },
+      {
+        type: "function_call",
+        call_id: "call_bad",
+        name: "click",
+        arguments: "{not json",
+      },
+      {
+        output: [{ type: "function_call", call_id: 7, name: "list_pages", arguments: "" }],
+      },
+    );
+
+    const result = extractTracesFromText(log, { stripKeys: ["token"] });
+    expect(result.traces).toEqual([
+      { id: "call_1", tool: "click", arguments: { uid: "1_1", api_token: "[redacted]" } },
+      { tool: "hover", arguments: { uid: "1_2" } },
+      { id: "7", tool: "list_pages", arguments: {} },
+    ]);
+  });
+
+  it("unwraps request, payload, rpc, and body around tool calls", () => {
+    const jsonrpc = call("click", { uid: "1_1" }, 1);
+    const anthropic = { type: "tool_use", id: "toolu_2", name: "hover", input: { uid: "1_2" } };
+    const openai = { type: "function_call", call_id: "call_3", name: "list_pages", arguments: "{}" };
+    const log = jsonl(
+      { request: jsonrpc },
+      { payload: JSON.stringify(anthropic) },
+      { rpc: openai },
+      { body: { messages: [{ content: [anthropic] }] } },
+      { request: "not json" },
+    );
+
+    expect(extractTracesFromText(log, { dedupe: false }).traces).toEqual([
+      { id: "1", tool: "click", arguments: { uid: "1_1" } },
+      { id: "toolu_2", tool: "hover", arguments: { uid: "1_2" } },
+      { id: "call_3", tool: "list_pages", arguments: {} },
+      { id: "toolu_2", tool: "hover", arguments: { uid: "1_2" } },
+    ]);
+  });
 });
 
 describe("extractTracesFromFile", () => {

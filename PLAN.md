@@ -21,7 +21,7 @@ v0.7.0 also carries forward:
 - Weekly corpus drift observatory (`.github/workflows/corpus-drift.yml`) that re-checks pinned public HTTP catalogs and never rewrites `corpus/`
 - Consecutive-release chains under `corpus/chains/` so upgrade hops are measured across adjacent published versions, not only one-hop majors
 - Dual-strategy seeded Ajv fuzzer: 1000 pairs (600 input + 400 output, 30 mixed-dialect), grammar sampler plus adversarial boundary samples
-- Honest sample-oracle reporting: 114 Ajv-confirmed breaks / 1000 pairs, 0 observed silent FNs under that oracle, and 171/171 (100.0%) certified witnesses, with the caveat that this does not prove universal JSON Schema containment
+- Honest sample-oracle reporting (including `pattern` mutations): 146 Ajv-confirmed breaks / 1000 pairs (14.6%), 0 observed silent FNs under that oracle, 0 false witnesses, and 201/214 (93.9%) certified witnesses, with the caveat that this does not prove universal JSON Schema containment
 
 - Directional `compare` / `snapshot` / `check` / `update` with Ajv-certified witnesses
 - Dual-era live capture (stdio and Streamable HTTP), pagination drain, lockfile `mcp-catalog-compat.lock.v1`
@@ -39,7 +39,7 @@ The npm package is unpublished. Public installs use `npx --yes --package=github:
 See [docs/adr/0001-directional-compatibility.md](docs/adr/0001-directional-compatibility.md) and [docs/compatibility.md](docs/compatibility.md).
 
 - **Input:** backward compatible for callers. The new schema must accept every instance the old schema accepted.
-- **Output:** covariant. A tighter result is a stronger guarantee. A lost required field or a type the old reader cannot consume is breaking. Widening is `review`.
+- **Output:** covariant. A tighter result is a stronger guarantee. A lost required field or a type the old reader cannot consume is breaking. When candidate outputs break the baseline contract, the engine emits `OUTPUT_GUARANTEE_WEAKENED` (**breaking**, exit `1`) with a certified `output-violated` witness (since v0.5.0).
 - **Descriptions and host labels:** `review`. The model is part of the caller.
 - **Unknown or unproven:** `review`, never a silent `compatible`.
 - **New tool:** `compatible`.

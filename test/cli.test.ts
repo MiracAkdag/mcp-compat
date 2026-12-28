@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { isCliEntry, main, resolveBundledPath, resolveCatalogPath } from "../src/cli.js";
+import { startModernHttp, startUnauthorizedHttp } from "./fixtures/http-servers.mjs";
 
 const tempDirs: string[] = [];
 
@@ -49,6 +50,7 @@ describe("compare CLI", () => {
     expect(result.stdout).toMatch(/extract-traces <log>/);
     expect(result.stdout).toMatch(/--strip-key <name>/);
     expect(result.stdout).toMatch(/--no-dedupe/);
+    expect(result.stdout).toMatch(/--header-env <Header-Name=ENV_VAR>/);
   });
 
   it("treats npm bin shims as the CLI entry, not only dist/cli.js", () => {
@@ -600,6 +602,170 @@ describe("compare CLI", () => {
     const unreadable = await runCli(["extract-traces", join(dir, "missing.jsonl")]);
     expect(unreadable.status).toBe(2);
     expect(unreadable.stderr).toMatch(/Cannot read/);
+  });
+
+  it("does not treat --strip-key token as a substring of max_tokens or tokenize", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-strip-word-"));
+    tempDirs.push(dir);
+    const log = join(dir, "calls.jsonl");
+    writeFileSync(
+      log,
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "search",
+          arguments: { token: "s", api_token: "a", accessToken: "b", "x-token": "c", max_tokens: 8, tokenize: true },
+        },
+      })}\n`,
+    );
+
+    const stripped = await runCli(["extract-traces", log, "--strip-key", "token"]);
+    expect(stripped.status, stripped.stderr).toBe(0);
+    expect(JSON.parse(stripped.stdout)).toEqual({
+      id: "1",
+      tool: "search",
+      arguments: {
+        token: "[redacted]",
+        api_token: "[redacted]",
+        accessToken: "[redacted]",
+        "x-token": "[redacted]",
+        max_tokens: 8,
+        tokenize: true,
+      },
+    });
+  });
+
+  it("extracts Anthropic tool_use and OpenAI function_call transcripts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-transcript-"));
+    tempDirs.push(dir);
+    const log = join(dir, "transcript.jsonl");
+    writeFileSync(
+      log,
+      [
+        JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [{ type: "tool_use", id: "toolu_1", name: "click", input: { uid: "1_1" } }],
+          },
+        }),
+        JSON.stringify({
+          type: "function_call",
+          call_id: "call_2",
+          name: "hover",
+          arguments: '{"uid":"1_2"}',
+        }),
+        JSON.stringify({
+          request: { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_pages" } },
+        }),
+      ].join("\n"),
+    );
+
+    const result = await runCli(["extract-traces", log]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(
+      result.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      { id: "toolu_1", tool: "click", arguments: { uid: "1_1" } },
+      { id: "call_2", tool: "hover", arguments: { uid: "1_2" } },
+      { id: "3", tool: "list_pages", arguments: {} },
+    ]);
+  });
+
+  it("reads repeatable --header-env values and never prints the secret", async () => {
+    const server = await startModernHttp();
+    const previousAuth = process.env.MCP_HTTP_AUTH;
+    const previousKey = process.env.MCP_HTTP_API_KEY;
+    process.env.MCP_HTTP_AUTH = "Bearer header-env-secret";
+    process.env.MCP_HTTP_API_KEY = "api-key-secret";
+    try {
+      const result = await runCli([
+        "snapshot",
+        "--http",
+        server.url,
+        "--header-env",
+        "Authorization=MCP_HTTP_AUTH",
+        "--header-env=X-Api-Key=MCP_HTTP_API_KEY",
+      ]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(`${result.stdout}${result.stderr}`).not.toContain("header-env-secret");
+      expect(`${result.stdout}${result.stderr}`).not.toContain("api-key-secret");
+      const catalog = JSON.parse(result.stdout) as { auth?: { headerNames?: string[] }; tools: Array<{ name: string }> };
+      expect(catalog.tools.map((tool) => tool.name)).toEqual(["http_alpha"]);
+      expect(catalog.auth?.headerNames).toEqual(["authorization", "x-api-key"]);
+    } finally {
+      if (previousAuth === undefined) delete process.env.MCP_HTTP_AUTH;
+      else process.env.MCP_HTTP_AUTH = previousAuth;
+      if (previousKey === undefined) delete process.env.MCP_HTTP_API_KEY;
+      else process.env.MCP_HTTP_API_KEY = previousKey;
+      await server.close();
+    }
+  });
+
+  it("exits 2 for invalid, unset, or empty --header-env values", async () => {
+    const previous = process.env.MCP_HTTP_AUTH;
+    delete process.env.MCP_HTTP_AUTH;
+    try {
+      const invalid = await runCli(["snapshot", "--http", "http://127.0.0.1:9/mcp", "--header-env", "Authorization:MCP_HTTP_AUTH"]);
+      expect(invalid.status).toBe(2);
+      expect(invalid.stderr).toMatch(/Header-Name=ENV_VAR/);
+
+      const missingEq = await runCli(["check", example("baseline.json"), "--http", "http://127.0.0.1:9/mcp", "--header-env", "MCP_HTTP_AUTH"]);
+      expect(missingEq.status).toBe(2);
+      expect(missingEq.stderr).toMatch(/Header-Name=ENV_VAR/);
+
+      const unset = await runCli(["update", example("baseline.json"), "--http", "http://127.0.0.1:9/mcp", "--header-env", "Authorization=MCP_HTTP_AUTH"]);
+      expect(unset.status).toBe(2);
+      expect(unset.stderr).toMatch(/MCP_HTTP_AUTH is unset or empty/);
+
+      process.env.MCP_HTTP_AUTH = "   ";
+      const empty = await runCli([
+        "behavior",
+        "--allow",
+        "echo",
+        "--http",
+        "http://127.0.0.1:9/mcp",
+        "--header-env",
+        "Authorization=MCP_HTTP_AUTH",
+      ]);
+      expect(empty.status).toBe(2);
+      expect(empty.stderr).toMatch(/MCP_HTTP_AUTH is unset or empty/);
+      expect(`${empty.stdout}${empty.stderr}`).not.toContain("   ");
+
+      const stdio = await runCli([
+        "snapshot",
+        "--header-env",
+        "Authorization=MCP_HTTP_AUTH",
+        "--",
+        process.execPath,
+        "-e",
+        "",
+      ]);
+      expect(stdio.status).toBe(2);
+      expect(stdio.stderr).toMatch(/--header-env requires --http/);
+    } finally {
+      if (previous === undefined) delete process.env.MCP_HTTP_AUTH;
+      else process.env.MCP_HTTP_AUTH = previous;
+    }
+  });
+
+  it("does not print --header-env secrets when HTTP capture fails", async () => {
+    const server = await startUnauthorizedHttp();
+    const previous = process.env.MCP_HTTP_AUTH;
+    process.env.MCP_HTTP_AUTH = "Bearer header-env-fail-secret";
+    try {
+      const result = await runCli(["snapshot", "--http", server.url, "--header-env", "Authorization=MCP_HTTP_AUTH"]);
+      expect(result.status).toBe(2);
+      expect(`${result.stdout}${result.stderr}`).not.toContain("header-env-fail-secret");
+    } finally {
+      if (previous === undefined) delete process.env.MCP_HTTP_AUTH;
+      else process.env.MCP_HTTP_AUTH = previous;
+      await server.close();
+    }
   });
 
   it("refuses to overwrite a symlink with extract-traces --out", async () => {

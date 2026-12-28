@@ -45,6 +45,51 @@ export const ADVERSARIAL_CATALOG = [
   { a: "" },
   { id: "red" },
   { id: "red", name: "a" },
+  "A",
+  "a1",
+  "a-b",
+  "0000",
+  "1234",
+  "aaa",
+  "prodview-abcdefghijklm",
+  "prodview-abcdefghijklmn",
+];
+
+/** Fast bounded regular patterns used by generator and pattern mutations. */
+export const FAST_REGULAR_PATTERNS = [
+  "^[a-z]+$",
+  "^[a-z]{3,}$",
+  "^[a-z0-9_-]+$",
+  "^prodview-[a-z0-9]{13,14}$",
+  "^\\d{4}$",
+  "^a+$",
+  "^aa*$",
+];
+
+export const PATTERN_MUTATIONS = [
+  "narrow-pattern",
+  "widen-pattern",
+  "equiv-pattern",
+  "propertyNames-pattern",
+];
+
+const PATTERN_SAMPLES = [
+  "",
+  "a",
+  "aa",
+  "aaa",
+  "ab",
+  "abc",
+  "id",
+  "A",
+  "a1",
+  "a-b",
+  "-",
+  "_",
+  "0000",
+  "1234",
+  "prodview-abcdefghijklm",
+  "prodview-abcdefghijklmn",
 ];
 
 const DRAFT_07 = "http://json-schema.org/draft-07/schema#";
@@ -99,12 +144,23 @@ export function dialectFromSchema(schema) {
   return "draft-2020-12";
 }
 
+function applyGeneratedPattern(schema, rng) {
+  schema.pattern = pick(rng, ["^[a-z]+$", "^[a-z0-9_-]+$", "^a+$", "^\\d{4}$"]);
+  if (schema.pattern === "^\\d{4}$") {
+    delete schema.minLength;
+    delete schema.maxLength;
+    return;
+  }
+  if (typeof schema.maxLength === "number" && schema.maxLength < 3) schema.maxLength = 3;
+}
+
 function generatePrimitive(rng, dialect) {
   const kind = pick(rng, ["string", "number", "integer", "boolean", "enum", "const"]);
   if (kind === "string") {
     const schema = { type: "string" };
     if (chance(rng, 0.5)) schema.minLength = 1 + Math.floor(rng() * 3);
     if (chance(rng, 0.4)) schema.maxLength = (schema.minLength ?? 0) + 2 + Math.floor(rng() * 6);
+    if (chance(rng, 0.45)) applyGeneratedPattern(schema, rng);
     return schema;
   }
   if (kind === "number" || kind === "integer") {
@@ -123,7 +179,11 @@ function generatePrimitive(rng, dialect) {
 
 function generatePortablePrimitive(rng) {
   const kind = pick(rng, ["string", "integer", "boolean", "enum"]);
-  if (kind === "string") return { type: "string", minLength: 1, maxLength: 8 };
+  if (kind === "string") {
+    const schema = { type: "string", minLength: 1, maxLength: 8 };
+    if (chance(rng, 0.4)) schema.pattern = pick(rng, ["^[a-z]+$", "^[a-z0-9_-]+$", "^a+$"]);
+    return schema;
+  }
   if (kind === "integer") return { type: "integer", minimum: 0, maximum: 10 };
   if (kind === "boolean") return { type: "boolean" };
   return { enum: ["a", "b", "c"] };
@@ -140,6 +200,7 @@ function generateObject(rng, dialect, depth) {
   if (chance(rng, 0.7)) schema.required = names.slice(0, 1 + Math.floor(rng() * names.length));
   schema.additionalProperties = pick(rng, [true, false, { type: "string" }]);
   if (dialect === "draft-2020-12" && chance(rng, 0.15)) schema.unevaluatedProperties = false;
+  if (dialect === "draft-2020-12" && chance(rng, 0.25)) schema.propertyNames = { pattern: "^[a-z]+$" };
   if (chance(rng, 0.25)) schema.minProperties = 1;
   if (chance(rng, 0.2)) schema.maxProperties = names.length + 1;
   if (chance(rng, 0.2) && names.length >= 2) {
@@ -343,6 +404,156 @@ function mutateAdditional(schema, mode) {
   return "additional-to-schema";
 }
 
+function isStringSchema(node) {
+  if (!node) return false;
+  if (node.enum !== undefined || "const" in node) return false;
+  if (node.type === "string") return true;
+  if (Array.isArray(node.type) && node.type.length === 1 && node.type[0] === "string") return true;
+  return typeof node.pattern === "string" && (node.type === undefined || node.type === "string");
+}
+
+function visitPatternTargets(node, visit) {
+  const schema = objectSchema(node);
+  if (!schema) return false;
+  if (visit(schema)) return true;
+  if (schema.properties && typeof schema.properties === "object") {
+    for (const child of Object.values(schema.properties)) {
+      if (visitPatternTargets(child, visit)) return true;
+    }
+  }
+  for (const key of ["items", "additionalItems", "additionalProperties", "propertyNames"]) {
+    const child = schema[key];
+    if (Array.isArray(child)) {
+      for (const entry of child) {
+        if (visitPatternTargets(entry, visit)) return true;
+      }
+    } else if (child !== undefined && visitPatternTargets(child, visit)) {
+      return true;
+    }
+  }
+  if (Array.isArray(schema.prefixItems)) {
+    for (const child of schema.prefixItems) {
+      if (visitPatternTargets(child, visit)) return true;
+    }
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    if (!Array.isArray(schema[key])) continue;
+    for (const child of schema[key]) {
+      if (visitPatternTargets(child, visit)) return true;
+    }
+  }
+  return false;
+}
+
+function narrowerPattern(pattern) {
+  if (pattern === "^[a-z0-9_-]+$") return "^prodview-[a-z0-9]{13,14}$";
+  if (pattern === "^[a-z]+$" || pattern === "^[a-z]{1,}$") return "^[a-z]{3,}$";
+  if (pattern === "^a+$" || pattern === "^aa*$") return undefined;
+  if (pattern === "^\\d{4}$" || pattern === "^[0-9]{4}$") return undefined;
+  return undefined;
+}
+
+function widerPattern(pattern) {
+  if (pattern === "^[a-z]{3,}$") return "^[a-z]+$";
+  if (pattern === "^[a-z]+$" || pattern === "^[a-z]{1,}$") return "^[a-z0-9_-]+$";
+  if (pattern === "^prodview-[a-z0-9]{13,14}$") return "^[a-z0-9_-]+$";
+  if (pattern === "^a+$" || pattern === "^aa*$") return "^[a-z]+$";
+  if (pattern === "^\\d{4}$" || pattern === "^[0-9]{4}$") return "^[a-z0-9_-]+$";
+  if (pattern === "^[a-z0-9_-]{1,}$") return undefined;
+  return undefined;
+}
+
+function equivalentPattern(pattern) {
+  if (pattern === "^a+$") return "^aa*$";
+  if (pattern === "^aa*$") return "^a+$";
+  if (pattern === "^[a-z]+$") return "^[a-z]{1,}$";
+  if (pattern === "^[a-z]{1,}$") return "^[a-z]+$";
+  if (pattern === "^[a-z0-9_-]+$") return "^[a-z0-9_-]{1,}$";
+  if (pattern === "^[a-z0-9_-]{1,}$") return "^[a-z0-9_-]+$";
+  if (pattern === "^\\d{4}$") return "^[0-9]{4}$";
+  if (pattern === "^[0-9]{4}$") return "^\\d{4}$";
+  return undefined;
+}
+
+function mutateNarrowPattern(schema) {
+  let applied = false;
+  visitPatternTargets(schema, (node) => {
+    if (applied || !isStringSchema(node)) return false;
+    if (typeof node.pattern !== "string") {
+      node.type = node.type ?? "string";
+      node.pattern = "^[a-z]+$";
+      applied = true;
+      return true;
+    }
+    const next = narrowerPattern(node.pattern);
+    if (!next) return false;
+    node.pattern = next;
+    if (next === "^prodview-[a-z0-9]{13,14}$") {
+      delete node.maxLength;
+      if (typeof node.minLength === "number" && node.minLength > 22) delete node.minLength;
+    }
+    applied = true;
+    return true;
+  });
+  return applied ? "narrow-pattern" : undefined;
+}
+
+function mutateWidenPattern(schema) {
+  let applied = false;
+  visitPatternTargets(schema, (node) => {
+    if (applied || typeof node.pattern !== "string") return false;
+    const next = widerPattern(node.pattern);
+    if (!next) return false;
+    node.pattern = next;
+    applied = true;
+    return true;
+  });
+  return applied ? "widen-pattern" : undefined;
+}
+
+function mutateEquivPattern(schema) {
+  let applied = false;
+  visitPatternTargets(schema, (node) => {
+    if (applied || typeof node.pattern !== "string") return false;
+    const next = equivalentPattern(node.pattern);
+    if (!next) return false;
+    node.pattern = next;
+    applied = true;
+    return true;
+  });
+  return applied ? "equiv-pattern" : undefined;
+}
+
+function mutatePropertyNamesPattern(schema, rng, allowPropertyNames) {
+  if (!allowPropertyNames) return undefined;
+  const node = objectSchema(schema);
+  if (!node) return undefined;
+  const openExtras = node.additionalProperties === undefined || node.additionalProperties === true;
+  const unevaluatedOpen = node.unevaluatedProperties === undefined || node.unevaluatedProperties === true;
+  if ((node.type === "object" || node.properties || node.propertyNames) && openExtras && unevaluatedOpen) {
+    const current = objectSchema(node.propertyNames)?.pattern;
+    if (typeof current !== "string") {
+      node.propertyNames = { pattern: "^[a-z]+$" };
+      return "propertyNames-pattern";
+    }
+    const next = narrowerPattern(current) ?? widerPattern(current) ?? equivalentPattern(current);
+    if (next && next !== current) {
+      node.propertyNames = { ...objectSchema(node.propertyNames), pattern: next };
+      return "propertyNames-pattern";
+    }
+    const fallback = ["^[a-z]{3,}$", "^[a-z0-9_-]+$", "^[a-z]+$"].find((pattern) => pattern !== current);
+    node.propertyNames = { pattern: fallback ?? "^[a-z]+$" };
+    return "propertyNames-pattern";
+  }
+  if (node.properties) {
+    for (const child of Object.values(node.properties)) {
+      const result = mutatePropertyNamesPattern(child, rng, allowPropertyNames);
+      if (result) return result;
+    }
+  }
+  return undefined;
+}
+
 function mutateComposition(schema, rng, kind) {
   const node = objectSchema(schema);
   if (!node) return undefined;
@@ -458,14 +669,18 @@ const MUTATIONS = [
   (schema, rng) => mutateComposition(schema, rng, "ref-mutate"),
   (schema, rng) => mutateComposition(schema, rng, "add-uniqueItems"),
   (schema, rng) => mutateComposition(schema, rng, "add-multipleOf"),
+  (schema) => mutateNarrowPattern(schema),
+  (schema) => mutateWidenPattern(schema),
+  (schema) => mutateEquivPattern(schema),
+  (schema, rng, options) => mutatePropertyNamesPattern(schema, rng, options?.allowPropertyNames === true),
 ];
 
-export function mutateSchema(rng, schema) {
+export function mutateSchema(rng, schema, options = {}) {
   const candidate = clone(schema);
   const start = Math.floor(rng() * MUTATIONS.length);
   for (let offset = 0; offset < MUTATIONS.length; offset += 1) {
     const mutation = MUTATIONS[(start + offset) % MUTATIONS.length];
-    const kind = mutation(candidate, rng);
+    const kind = mutation(candidate, rng, options);
     if (kind) return { schema: candidate, mutation: kind, decidable: true };
   }
   candidate.description = "fuzz-annotation";
@@ -518,6 +733,57 @@ function canonicalInputPairs() {
       baseline: { $schema: DRAFT_07, type: "integer", minimum: 0, exclusiveMinimum: 0 },
       candidate: { $schema: DRAFT_07, type: "integer", minimum: 10, exclusiveMinimum: 0 },
       mutation: "tighten-bound",
+      decidable: true,
+    },
+    {
+      direction: "input",
+      dialect: "draft-2020-12",
+      candidateDialect: "draft-2020-12",
+      mixed: false,
+      baseline: { $schema: DRAFT_2020, type: "string", pattern: "^[a-z]+$" },
+      candidate: { $schema: DRAFT_2020, type: "string", pattern: "^[a-z]{3,}$" },
+      mutation: "narrow-pattern",
+      decidable: true,
+    },
+    {
+      direction: "input",
+      dialect: "draft-07",
+      candidateDialect: "draft-07",
+      mixed: false,
+      baseline: { $schema: DRAFT_07, type: "string", pattern: "^[a-z]{3,}$" },
+      candidate: { $schema: DRAFT_07, type: "string", pattern: "^[a-z]+$" },
+      mutation: "widen-pattern",
+      decidable: true,
+    },
+    {
+      direction: "input",
+      dialect: "draft-07",
+      candidateDialect: "draft-07",
+      mixed: false,
+      baseline: { $schema: DRAFT_07, type: "string", pattern: "^a+$" },
+      candidate: { $schema: DRAFT_07, type: "string", pattern: "^aa*$" },
+      mutation: "equiv-pattern",
+      decidable: true,
+    },
+    {
+      direction: "input",
+      dialect: "draft-2020-12",
+      candidateDialect: "draft-2020-12",
+      mixed: false,
+      baseline: {
+        $schema: DRAFT_2020,
+        type: "object",
+        properties: { id: { type: "string" } },
+        additionalProperties: true,
+      },
+      candidate: {
+        $schema: DRAFT_2020,
+        type: "object",
+        properties: { id: { type: "string" } },
+        additionalProperties: true,
+        propertyNames: { pattern: "^[a-z]+$" },
+      },
+      mutation: "propertyNames-pattern",
       decidable: true,
     },
     {
@@ -593,6 +859,58 @@ function canonicalOutputPairs() {
       baseline: { $schema: DRAFT_07, type: "integer", minimum: 10 },
       candidate: { $schema: DRAFT_07, type: "integer", minimum: 0 },
       mutation: "loosen-bound",
+      decidable: true,
+    },
+    {
+      direction: "output",
+      dialect: "draft-2020-12",
+      candidateDialect: "draft-2020-12",
+      mixed: false,
+      baseline: { $schema: DRAFT_2020, type: "string", pattern: "^[a-z]{3,}$" },
+      candidate: { $schema: DRAFT_2020, type: "string", pattern: "^[a-z]+$" },
+      mutation: "widen-pattern",
+      decidable: true,
+    },
+    {
+      direction: "output",
+      dialect: "draft-07",
+      candidateDialect: "draft-07",
+      mixed: false,
+      baseline: { $schema: DRAFT_07, type: "string", pattern: "^[a-z]+$" },
+      candidate: { $schema: DRAFT_07, type: "string", pattern: "^[a-z]{3,}$" },
+      mutation: "narrow-pattern",
+      decidable: true,
+    },
+    {
+      direction: "output",
+      dialect: "draft-07",
+      candidateDialect: "draft-07",
+      mixed: false,
+      baseline: { $schema: DRAFT_07, type: "string", pattern: "^aa*$" },
+      candidate: { $schema: DRAFT_07, type: "string", pattern: "^a+$" },
+      mutation: "equiv-pattern",
+      decidable: true,
+    },
+    {
+      direction: "output",
+      dialect: "draft-2020-12",
+      candidateDialect: "draft-2020-12",
+      mixed: false,
+      baseline: {
+        $schema: DRAFT_2020,
+        type: "object",
+        properties: { id: { type: "string" } },
+        additionalProperties: true,
+        propertyNames: { pattern: "^[a-z]{3,}$" },
+      },
+      candidate: {
+        $schema: DRAFT_2020,
+        type: "object",
+        properties: { id: { type: "string" } },
+        additionalProperties: true,
+        propertyNames: { pattern: "^[a-z]+$" },
+      },
+      mutation: "propertyNames-pattern",
       decidable: true,
     },
     {
@@ -677,7 +995,7 @@ function generateDirectionPairs(rng, direction, count, mixedCount) {
     const baselineDialect = rng() < 0.5 ? "draft-2020-12" : "draft-07";
     const candidateDialect = baselineDialect === "draft-07" ? "draft-2020-12" : "draft-07";
     const baseline = generatePortableSchema(rng, baselineDialect);
-    const mutated = mutateSchema(rng, baseline);
+    const mutated = mutateSchema(rng, baseline, { allowPropertyNames: false });
     pairs.push({
       direction,
       dialect: baselineDialect,
@@ -692,7 +1010,7 @@ function generateDirectionPairs(rng, direction, count, mixedCount) {
   while (pairs.length < count) {
     const dialect = rng() < 0.5 ? "draft-2020-12" : "draft-07";
     const baseline = generateSchema(rng, dialect, 0, true);
-    const mutated = mutateSchema(rng, baseline);
+    const mutated = mutateSchema(rng, baseline, { allowPropertyNames: dialect === "draft-2020-12" });
     pairs.push({
       direction,
       dialect,
@@ -791,6 +1109,8 @@ function collectSchemaFacts(schema, extraSchema) {
   const maxItems = new Set();
   const propertyNames = [];
   const seenNames = new Set();
+  const patterns = [];
+  const seenPatterns = new Set();
 
   const ingest = (node) => {
     if (typeof node.minimum === "number") mins.add(node.minimum);
@@ -803,6 +1123,17 @@ function collectSchemaFacts(schema, extraSchema) {
     if (typeof node.maxLength === "number") maxLengths.add(node.maxLength);
     if (typeof node.minItems === "number") minItems.add(node.minItems);
     if (typeof node.maxItems === "number") maxItems.add(node.maxItems);
+    if (typeof node.pattern === "string" && !seenPatterns.has(node.pattern)) {
+      seenPatterns.add(node.pattern);
+      patterns.push(node.pattern);
+    }
+    if (node.propertyNames && typeof node.propertyNames === "object" && typeof node.propertyNames.pattern === "string") {
+      const namesPattern = node.propertyNames.pattern;
+      if (!seenPatterns.has(namesPattern)) {
+        seenPatterns.add(namesPattern);
+        patterns.push(namesPattern);
+      }
+    }
     if (node.properties && typeof node.properties === "object") {
       for (const name of Object.keys(node.properties)) {
         if (seenNames.has(name)) continue;
@@ -831,7 +1162,26 @@ function collectSchemaFacts(schema, extraSchema) {
     minItems: [...minItems],
     maxItems: [...maxItems],
     propertyNames,
+    patterns,
   };
+}
+
+function patternAccepts(pattern, value) {
+  try {
+    return new RegExp(pattern).test(value);
+  } catch {
+    return false;
+  }
+}
+
+function samplesForPattern(pattern) {
+  const matched = [];
+  const rejected = [];
+  for (const sample of PATTERN_SAMPLES) {
+    if (patternAccepts(pattern, sample)) matched.push(sample);
+    else rejected.push(sample);
+  }
+  return [...matched.slice(0, 4), ...rejected.slice(0, 3)];
 }
 
 function permuteKeys(keys) {
@@ -918,6 +1268,9 @@ export function adversarialEdgeSamples(schema, extraSchema) {
     pushUnique(out, seen, Array.from({ length: max }, () => "a"));
     pushUnique(out, seen, Array.from({ length: max + 1 }, () => "a"));
   }
+  for (const pattern of facts.patterns) {
+    for (const sample of samplesForPattern(pattern)) pushUnique(out, seen, sample);
+  }
 
   const names = facts.propertyNames.slice(0, 4);
   if (names.length === 0) {
@@ -995,9 +1348,10 @@ function directedSamples(schema, rng, depth = 0) {
   if ("const" in node) out.push(node.const);
   if (Array.isArray(node.enum)) out.push(...node.enum);
   const types = Array.isArray(node.type) ? node.type : node.type ? [node.type] : [];
-  if (types.includes("string") || node.minLength !== undefined || node.maxLength !== undefined) {
+  if (types.includes("string") || node.minLength !== undefined || node.maxLength !== undefined || typeof node.pattern === "string") {
     const min = typeof node.minLength === "number" ? node.minLength : 0;
     out.push("a".repeat(min), "a".repeat(min + 1), "");
+    if (typeof node.pattern === "string") out.push(...samplesForPattern(node.pattern));
   }
   if (types.includes("integer") || types.includes("number") || node.minimum !== undefined) {
     const min = typeof node.minimum === "number" ? node.minimum : 0;
@@ -1050,6 +1404,10 @@ export function sampleInstances(rng, count = SAMPLES_PER_PAIR, schema, extraSche
     { id: "a", extra: 1 },
     { id: "a", name: "n", count: 2, flag: true, mode: "on" },
     { mode: "on", extra: "x" },
+    "0000",
+    "prodview-abcdefghijklm",
+    { AAA: 1 },
+    { a: "x" },
   ];
   for (const sample of extras) pushUnique(samples, seen, sample);
   return samples;

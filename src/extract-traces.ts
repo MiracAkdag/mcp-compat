@@ -21,6 +21,8 @@ export const REDACTED_VALUE = "[redacted]";
 
 const MAX_DEPTH = 128;
 const MAX_EMBEDDED_ATTEMPTS = 8;
+const TRANSCRIPT_CONTAINERS = ["messages", "message", "content", "input", "output"] as const;
+const LOG_WRAPPERS = ["request", "payload", "rpc", "body"] as const;
 
 export class ExtractError extends Error {
   constructor(message: string) {
@@ -38,9 +40,11 @@ type Collector = {
 };
 
 /**
- * Extracts `tools/call` requests from JSONL, a JSON array, `{ messages: [...] }`,
- * or mixed server logs. Blank lines are ignored. A line is skipped when it
- * yields no valid `tools/call` request.
+ * Extracts tool calls from JSONL, a JSON array, `{ messages: [...] }`, or mixed
+ * server logs. Recognizes JSON-RPC `tools/call` requests, Anthropic `tool_use`
+ * blocks, OpenAI `function_call` items, and `request` / `payload` / `rpc` /
+ * `body` wrappers around them. Blank lines are ignored. A line is skipped when
+ * it yields no valid tool call.
  */
 export function extractTracesFromText(
   text: string,
@@ -161,7 +165,7 @@ function collectLine(line: string, collector: Collector): number {
   return 0;
 }
 
-/** Returns the number of valid `tools/call` requests found, including duplicates. */
+/** Returns the number of valid tool calls found, including duplicates. */
 function collect(value: unknown, collector: Collector, depth: number): number {
   if (depth > MAX_DEPTH) return 0;
   if (Array.isArray(value)) {
@@ -171,41 +175,93 @@ function collect(value: unknown, collector: Collector, depth: number): number {
   }
   if (!isPlainObject(value)) return 0;
 
-  if (own(value, "method") === "tools/call") {
-    const entry = toTrace(value, collector.stripKeys);
-    if (!entry) return 0;
-    if (collector.dedupe) {
-      const signature = stableStringify([entry.tool, entry.arguments]);
-      if (collector.seen.has(signature)) {
-        collector.duplicatesRemoved += 1;
-        return 1;
-      }
-      collector.seen.add(signature);
-    }
-    collector.traces.push(entry);
-    return 1;
+  if (own(value, "method") === "tools/call") return record(toTrace(value, collector.stripKeys), collector);
+
+  const type = own(value, "type");
+  if (type === "tool_use") {
+    return record(
+      buildTrace(own(value, "name"), own(value, "input"), optionalId(own(value, "id")), collector.stripKeys),
+      collector,
+    );
+  }
+  if (type === "function_call") {
+    return record(
+      buildTrace(
+        own(value, "name"),
+        parseFunctionArguments(own(value, "arguments")),
+        optionalId(own(value, "call_id")),
+        collector.stripKeys,
+      ),
+      collector,
+    );
   }
 
-  const messages = own(value, "messages");
-  if (Array.isArray(messages)) return collect(messages, collector, depth + 1);
-  return 0;
+  let found = 0;
+  for (const key of TRANSCRIPT_CONTAINERS) {
+    const child = own(value, key);
+    if (Array.isArray(child) || isPlainObject(child)) found += collect(child, collector, depth + 1);
+  }
+  for (const key of LOG_WRAPPERS) {
+    const raw = own(value, key);
+    const child = typeof raw === "string" ? parseJsonContainer(raw.trim()) : raw;
+    if (Array.isArray(child) || isPlainObject(child)) found += collect(child, collector, depth + 1);
+  }
+  return found;
+}
+
+function record(entry: TraceEntry | undefined, collector: Collector): number {
+  if (!entry) return 0;
+  if (collector.dedupe) {
+    const signature = stableStringify([entry.tool, entry.arguments]);
+    if (collector.seen.has(signature)) {
+      collector.duplicatesRemoved += 1;
+      return 1;
+    }
+    collector.seen.add(signature);
+  }
+  collector.traces.push(entry);
+  return 1;
+}
+
+function optionalId(id: unknown): string | undefined {
+  if (typeof id === "string") return id;
+  if (typeof id === "number" && Number.isFinite(id)) return String(id);
+  return undefined;
+}
+
+function parseFunctionArguments(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  if (raw.trim().length === 0) return {};
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 function toTrace(message: Record<string, unknown>, stripKeys: string[]): TraceEntry | undefined {
   const params = own(message, "params");
   if (!isPlainObject(params)) return undefined;
-  const name = own(params, "name");
-  if (typeof name !== "string" || name.length === 0) return undefined;
-
-  const rawArgs = own(params, "arguments");
-  const args = rawArgs === undefined ? {} : rawArgs;
-  if (!isPlainObject(args)) return undefined;
 
   const id = own(message, "id");
   let traceId: string | undefined;
   if (typeof id === "string") traceId = id;
   else if (typeof id === "number" && Number.isFinite(id)) traceId = String(id);
   else if (id !== undefined && id !== null) return undefined;
+
+  return buildTrace(own(params, "name"), own(params, "arguments"), traceId, stripKeys);
+}
+
+function buildTrace(
+  name: unknown,
+  rawArgs: unknown,
+  traceId: string | undefined,
+  stripKeys: string[],
+): TraceEntry | undefined {
+  if (typeof name !== "string" || name.length === 0) return undefined;
+
+  const args = rawArgs === undefined ? {} : rawArgs;
+  if (!isPlainObject(args)) return undefined;
 
   let cloned: Record<string, unknown>;
   try {
@@ -252,7 +308,18 @@ function cloneValue(value: unknown, stripKeys: string[], depth: number): unknown
 function shouldRedact(key: string, stripKeys: string[]): boolean {
   if (stripKeys.length === 0) return false;
   const lower = key.toLowerCase();
-  return stripKeys.some((needle) => lower.includes(needle));
+  const segments = keySegments(key);
+  return stripKeys.some((needle) => lower === needle || segments.includes(needle));
+}
+
+/** Splits camelCase, PascalCase, snake_case, and kebab-case keys into lowercase words. */
+function keySegments(key: string): string[] {
+  return key
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1_$2")
+    .replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, "$1_$2")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((segment) => segment.length > 0)
+    .map((segment) => segment.toLowerCase());
 }
 
 function parseJsonContainer(text: string): unknown[] | Record<string, unknown> | undefined {

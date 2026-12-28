@@ -17,9 +17,11 @@ export declare class ExtractError extends Error {
     constructor(message: string);
 }
 /**
- * Extracts `tools/call` requests from JSONL, a JSON array, `{ messages: [...] }`,
- * or mixed server logs. Blank lines are ignored. A line is skipped when it
- * yields no valid `tools/call` request.
+ * Extracts tool calls from JSONL, a JSON array, `{ messages: [...] }`, or mixed
+ * server logs. Recognizes JSON-RPC `tools/call` requests, Anthropic `tool_use`
+ * blocks, OpenAI `function_call` items, and `request` / `payload` / `rpc` /
+ * `body` wrappers around them. Blank lines are ignored. A line is skipped when
+ * it yields no valid tool call.
  */
 export declare function extractTracesFromText(text: string, options?: Omit<ExtractOptions, "maxBytes" | "rejectSymlinks">): ExtractResult;
 export declare function extractTracesFromFile(path: string, options?: ExtractOptions): ExtractResult;

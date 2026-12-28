@@ -14,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { validateHeaderValue } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,6 +84,10 @@ Compare options:
 Live options:
   --http <url>           Capture a Streamable HTTP server
   --header <Name:Value>  Extra HTTP header; repeatable. Values are never printed
+  --header-env <Header-Name=ENV_VAR>
+                         Extra HTTP header whose value is read from ENV_VAR, so
+                         secrets stay off the command line; repeatable.
+                         Requires --http. Values are never printed
   --env <NAME[=VALUE]>   Extra process environment for a stdio server
   --out <file>           Write a canonical lockfile (snapshot)
   --timeout <ms>         Per-request timeout (default: 15000)
@@ -104,11 +109,14 @@ Replay:
   --json                 Print mcp-catalog-compat.replay.v1
 
 Extract traces:
-  extract-traces <log>   Extract tools/call requests from a JSONL, JSON, or mixed log
+  extract-traces <log>   Extract tools/call requests, Anthropic tool_use blocks, and
+                         OpenAI function_call items from a JSONL, JSON, or mixed log
                          into replay JSONL. Runs offline: never executes a tool and
                          never touches the network. Prints to stdout by default.
   --out <file>           Write the JSONL to a file. Refuses to overwrite a symlink
-  --strip-key <name>     Redact argument keys containing <name> (case-insensitive); repeatable
+  --strip-key <name>     Redact argument keys that equal <name> or contain it as a
+                         whole camelCase, snake_case, or kebab-case word
+                         (case-insensitive); repeatable
   --no-dedupe            Keep repeated calls with the same tool and arguments
 
 Everything after the first -- is passed to the spawned server and is never parsed as a CLI flag.
@@ -143,6 +151,7 @@ const VALUE_FLAGS = new Set([
   "--timeout",
   "--http",
   "--header",
+  "--header-env",
   "--env",
   "--out",
   "--allow",
@@ -153,7 +162,7 @@ const VALUE_FLAGS = new Set([
   "--strip-key",
 ]);
 
-const REPEATABLE_VALUE_FLAGS = new Set(["--header", "--env", "--allow", "--strip-key"]);
+const REPEATABLE_VALUE_FLAGS = new Set(["--header", "--header-env", "--env", "--allow", "--strip-key"]);
 
 const COMMAND_FLAGS: Record<string, Set<string>> = {
   demo: new Set(["--json", "--markdown", "--sarif", "--fail-on", "--ignore-descriptions", "--verbose", "--help", "-h"]),
@@ -170,7 +179,17 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
     "--help",
     "-h",
   ]),
-  snapshot: new Set(["--http", "--header", "--env", "--out", "--timeout", "--verbose", "--help", "-h"]),
+  snapshot: new Set([
+    "--http",
+    "--header",
+    "--header-env",
+    "--env",
+    "--out",
+    "--timeout",
+    "--verbose",
+    "--help",
+    "-h",
+  ]),
   check: new Set([
     "--json",
     "--markdown",
@@ -182,6 +201,7 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
     "--strict-hash",
     "--http",
     "--header",
+    "--header-env",
     "--env",
     "--timeout",
     "--verbose",
@@ -196,6 +216,7 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
     "--ignore-descriptions",
     "--http",
     "--header",
+    "--header-env",
     "--env",
     "--timeout",
     "--verbose",
@@ -226,6 +247,7 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
     "--call",
     "--http",
     "--header",
+    "--header-env",
     "--env",
     "--timeout",
     "--verbose",
@@ -949,6 +971,11 @@ function readLiveOptions(
     return live;
   }
 
+  if (parsed.flags.has("--header-env")) {
+    process.stderr.write("--header-env requires --http <url>.\n");
+    return 2;
+  }
+
   const env = readEnv(parsed);
   if (typeof env === "number") return env;
   const live: { target: SnapshotTarget; timeoutMs: number; out?: string } = {
@@ -971,6 +998,30 @@ function readHeaders(parsed: ParsedCli): Record<string, string> | number {
       return 2;
     }
     headers[raw.slice(0, split).trim()] = raw.slice(split + 1).trim();
+  }
+  for (const raw of parsed.flags.get("--header-env") ?? []) {
+    const match = /^([!#$%&'*+.^_`|~0-9A-Za-z-]+)=([A-Za-z_][A-Za-z0-9_]*)$/.exec(raw);
+    if (!match) {
+      process.stderr.write("--header-env needs a Header-Name=ENV_VAR pair.\n");
+      return 2;
+    }
+    const name = match[1]!;
+    const envVar = match[2]!;
+    const value = Object.prototype.hasOwnProperty.call(process.env, envVar) ? process.env[envVar]?.trim() : undefined;
+    if (!value) {
+      process.stderr.write(`--header-env: environment variable ${envVar} is unset or empty.\n`);
+      return 2;
+    }
+    try {
+      validateHeaderValue(name, value);
+    } catch {
+      process.stderr.write(`--header-env: environment variable ${envVar} is not a valid HTTP header value.\n`);
+      return 2;
+    }
+    for (const existing of Object.keys(headers)) {
+      if (existing.toLowerCase() === name.toLowerCase()) delete headers[existing];
+    }
+    Object.defineProperty(headers, name, { value, enumerable: true, writable: true, configurable: true });
   }
   return headers;
 }

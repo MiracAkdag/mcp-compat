@@ -5,7 +5,7 @@
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Corpus](https://img.shields.io/badge/corpus-29%20snapshots%20%C2%B7%200%20unledgered-2ea44f)](docs/corpus-report.md)
 
-Ajv-certified witness payloads. Yesterday's caller, today's catalog.
+Catch MCP `tools/list` breaking changes before your agents fail — with a concrete failing payload for every break.
 
 `mcp-catalog-compat` reads a saved MCP `tools/list` catalog or captures a live one, then classifies every change as **breaking**, **review**, or **compatible**. A tool rename, a newly required argument, or a narrowed enum does not produce a compiler error. The agent calls the old shape and fails in the session.
 
@@ -89,7 +89,7 @@ npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat repla
 
 ## Directional split
 
-Input schemas are judged from the caller: the new server must still accept every argument object the old schema accepted. Output schemas are covariant: a tighter result (`number` → `integer`, a raised `minLength`) is a stronger guarantee. A lost required field, an opened closed object, or a type the old reader cannot consume is breaking. Output widening is `review`.
+Input schemas are judged from the caller: the new server must still accept every argument object the old schema accepted. Output schemas are covariant: a tighter result (`number` → `integer`, a raised `minLength`) is a stronger guarantee. A lost required field, an opened closed object, or a type the old reader cannot consume is breaking. When candidate outputs break the baseline contract — a widened type, enum, or bound that produces a value yesterday's reader schema rejects — the engine emits `OUTPUT_GUARANTEE_WEAKENED` (**breaking**, exit `1`) with a certified `output-violated` witness (since v0.5.0).
 
 | Change | Fixture | Default CI |
 | --- | --- | --- |
@@ -188,10 +188,10 @@ Schema-compare soundness is a **sample oracle**, not a proof of universal JSON S
 
 The seeded dual-strategy campaign (`node scripts/fuzz-oracle.mjs`, seed `0x5eed2026`) currently reports:
 
-- sample oracle, **114 Ajv-confirmed breaks / 1000 pairs** (600 input + 400 output, 30 mixed-dialect)
+- sample oracle, **146 Ajv-confirmed breaks / 1000 pairs (14.6%)** (600 input + 400 output, 30 mixed-dialect)
 - **0 observed silent FNs under that oracle**
 - 0 false witnesses, 0 decidable misses
-- witness certification 171/171 breaking findings (100.0%)
+- witness certification 201/214 breaking findings (93.9%; input 144/156, output 57/58; includes `pattern` mutations)
 
 The oracle compiles each original schema with Ajv under that schema's own `$schema` dialect. An Ajv-confirmed input break (`old` accepts, `new` rejects) or output break (`new` accepts, `old` rejects) must not be reported as `compatible`. This does not prove universal JSON Schema containment. Labeled corpus pairs and the completeness ledger live in [docs/corpus-report.md](docs/corpus-report.md).
 
@@ -264,7 +264,7 @@ Rewrite a committed baseline only after a reviewed change, on a developer machin
 | Tool or optional input added | compatible |
 | Input enum, bounds, or `pattern` widened | compatible |
 | Output type, enum, or bounds tightened | compatible (stronger guarantee) |
-| Output type, enum, or bounds widened | review |
+| Output type, enum, or bounds widened so the candidate can produce a value the baseline reader rejects | breaking (`OUTPUT_GUARANTEE_WEAKENED`) |
 | Description, title, annotation, or tool `_meta` changed | review |
 | Unproven `$ref` / unknown keyword changed | review |
 | `pattern` change outside the supported regex fragment | review |

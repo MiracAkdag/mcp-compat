@@ -4,6 +4,7 @@ import { detectDialect } from "../src/compat/dialect.js";
 import { compareSchema } from "../src/compat/schema.js";
 import {
   ADVERSARIAL_CATALOG,
+  FAST_REGULAR_PATTERNS,
   FUZZ_SEED,
   INPUT_PAIR_COUNT,
   MIXED_INPUT_PAIRS,
@@ -11,6 +12,7 @@ import {
   MIXED_PAIR_COUNT,
   OUTPUT_PAIR_COUNT,
   PAIR_COUNT,
+  PATTERN_MUTATIONS,
   SAMPLE_ORACLE_NOTE,
   SAMPLES_PER_PAIR,
   adversarialEdgeSamples,
@@ -295,6 +297,30 @@ describe("seeded Ajv differential fuzzer", () => {
       left.input.some((pair) => pair.mixed && pair.dialect !== pair.candidateDialect) ||
         left.output.some((pair) => pair.mixed && pair.dialect !== pair.candidateDialect),
     ).toBe(true);
+    const mutations = new Set([...left.input, ...left.output].map((pair) => pair.mutation));
+    expect(PATTERN_MUTATIONS).toEqual(["narrow-pattern", "widen-pattern", "equiv-pattern", "propertyNames-pattern"]);
+    expect(FAST_REGULAR_PATTERNS).toEqual([
+      "^[a-z]+$",
+      "^[a-z]{3,}$",
+      "^[a-z0-9_-]+$",
+      "^prodview-[a-z0-9]{13,14}$",
+      "^\\d{4}$",
+      "^a+$",
+      "^aa*$",
+    ]);
+    for (const mutation of PATTERN_MUTATIONS) {
+      expect(mutations.has(mutation), `campaign emits ${mutation}`).toBe(true);
+      expect(left.input.some((pair) => pair.mutation === mutation), `input emits ${mutation}`).toBe(true);
+      expect(left.output.some((pair) => pair.mutation === mutation), `output emits ${mutation}`).toBe(true);
+    }
+    const patterned = [...left.input, ...left.output].filter((pair) =>
+      (PATTERN_MUTATIONS as readonly string[]).includes(pair.mutation),
+    );
+    expect(patterned.length).toBeGreaterThanOrEqual(PATTERN_MUTATIONS.length);
+    for (const pair of patterned) {
+      expect(JSON.stringify([pair.baseline, pair.candidate])).toContain("pattern");
+      expect(pair.decidable).toBe(true);
+    }
   });
 
   it("uses independent grammar and adversarial boundary instance generators", () => {
