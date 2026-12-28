@@ -14,7 +14,7 @@ describe("published package manifest", () => {
       dependencies?: Record<string, string>;
       scripts: Record<string, string>;
     };
-    expect(pkg.version).toBe("0.6.0");
+    expect(pkg.version).toBe("0.7.0");
     expect(pkg.scripts.build).toBe("node scripts/build.mjs");
     expect(pkg.dependencies ?? {}).toEqual({});
     expect(Object.keys(pkg.bin).sort()).toEqual(["mcp-catalog-compat", "mcp-compat"]);

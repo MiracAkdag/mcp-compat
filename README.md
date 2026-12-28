@@ -14,9 +14,9 @@ Ajv-certified witness payloads. Yesterday's caller, today's catalog.
 The repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The CLI is `mcp-catalog-compat`. npm publishing is pending. The working public install path is GitHub `--package=`.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat demo
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat demo breaking
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat demo
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
 ```
 
 `demo` and `compare corpus/pairs/...` resolve catalogs bundled with the package. `snapshot` and `check` list `tools/list`. They do not call tools. Everything after `--` is the server argv and is never parsed as a checker flag.
@@ -24,7 +24,7 @@ npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compa
 `replay` resolves both bundled `<catalog>` and bundled `examples/traces.jsonl` from any empty directory (or reads a local traces file from your working directory):
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
 ```
 
 A failing compare of Context7 `1.0.33` → `2.0.0` from the committed corpus:
@@ -54,6 +54,8 @@ COMPATIBLE TOOL_ADDED query-docs /tools/query-docs
 
 ## Real catalogs this checker already fails
 
+**Caught live: AWS Marketplace regex break.** On 2026-12-28, the first live drift observatory run ([GitHub Actions run 52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353)) found that AWS Marketplace's public HTTP MCP server had narrowed `solution_ids` on three tools from `^[a-zA-Z0-9_-]+$` to `^prodview-[a-z0-9]{13,14}$`. The NFA regex inclusion prover reported `PATTERN_NARROWED` with the shortest certified witness `{"solution_ids":["a"]}` and exited `1`. A heuristic differ, including `v0.6.0`, would have marked the regex change `review` and exited `0`. Full output and explanation: [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md).
+
 Committed historical pairs:
 
 | Pair | Counts | What yesterday's caller loses |
@@ -64,7 +66,7 @@ Committed historical pairs:
 | Python `mcp-server-git` `2026.7.10` → `2026.12.25` | 5 breaking, 9 review, 3 compatible | `git_add.files` gains `minItems: 1`. `git_log.max_count` gains `minimum: 1`. Certified witnesses include `{"repo_path":"","files":[]}` and `{"repo_path":"","max_count":0}`. |
 | GitHub MCP `@modelcontextprotocol/server-github@2025.4.8` → official `github-mcp-server@2.4.2` | 29 breaking, 101 review, 83 compatible | Nine old names disappear (`create_issue`, `get_issue`, `get_pull_request`, …). New names such as `issue_read` are `TOOL_ADDED`. |
 
-Case studies: [docs/mcp-tool-renamed.md](docs/mcp-tool-renamed.md), [docs/required-parameter-added.md](docs/required-parameter-added.md). Pin counts: [docs/corpus-report.md](docs/corpus-report.md).
+Case studies: [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md), [docs/mcp-tool-renamed.md](docs/mcp-tool-renamed.md), [docs/required-parameter-added.md](docs/required-parameter-added.md). Pin counts: [docs/corpus-report.md](docs/corpus-report.md).
 
 ## Replay recorded agent calls
 
@@ -72,17 +74,17 @@ Case studies: [docs/mcp-tool-renamed.md](docs/mcp-tool-renamed.md), [docs/requir
 
 Chrome DevTools MCP `1.7.0` accepted `click` with `{ "uid": "1_1" }`. Version `1.8.0` requires `pageId`, so the same recorded call is `BROKEN INVALID_ARGUMENTS`. Playwright MCP `0.0.71` accepted `browser_run_code`; `0.0.72` removed that name, so the recorded call is `BROKEN TOOL_REMOVED`. Guide: [docs/replay.md](docs/replay.md).
 
-[`examples/traces.jsonl`](examples/traces.jsonl) holds that `click` call and a `navigate_page` call. With that file in your working directory, both calls are `ok` on `1.7.0` (exit `0`) and both are `BROKEN INVALID_ARGUMENTS` on `1.8.0` (exit `1`):
+[`examples/traces.jsonl`](examples/traces.jsonl) holds that `click` call and a `navigate_page` call. `replay` resolves that bundled file from any directory. Both calls are `ok` on `1.7.0` (exit `0`) and both are `BROKEN INVALID_ARGUMENTS` on `1.8.0` (exit `1`):
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.7.0.json examples/traces.jsonl
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.7.0.json examples/traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
 ```
 
 For your own recordings, pass your local traces file:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/playwright-mcp@0.0.72.json my-traces.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay corpus/pairs/playwright-mcp@0.0.72.json my-traces.json
 ```
 
 ## Directional split
@@ -102,19 +104,28 @@ Input schemas are judged from the caller: the new server must still accept every
 ### `compare` with certified witnesses
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json --json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json --sarif
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat compare baseline.json candidate.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat compare baseline.json candidate.json --json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat compare baseline.json candidate.json --sarif
 ```
 
 Each breaking schema finding can carry a witness. Certification is Ajv, not the checker's own walker.
+
+### `extract-traces` from a call log
+
+`extract-traces` turns `tools/call` requests in a JSONL, JSON, or mixed server log into replay JSONL. It runs offline and removes duplicate calls by default. `--strip-key` redacts matching argument keys, and `--no-dedupe` keeps repeats.
+
+```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat extract-traces mcp.log --out traces.jsonl --strip-key token
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay mcp-tools.json traces.jsonl
+```
 
 ### `check --against origin/main:mcp-tools.json`
 
 A pull request can edit the working-tree lockfile and hide a break. `--against` loads the baseline from a git ref and never writes that file:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
 ```
 
 `--against origin/main` uses the path of the baseline argument. The Action input `base-ref` forwards the same flag. See [docs/ci.md](docs/ci.md).
@@ -124,7 +135,7 @@ npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check
 Waivers need `rule`, `owner`, `expires`, and `reason`. Optional `tool`, `path`, and `adr`. Wildcard `*` is rejected. An expired waiver becomes `WAIVER_EXPIRED` (`breaking`) so CI fails closed.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --policy mcp-compat.policy.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json --policy mcp-compat.policy.json -- node server.js
 ```
 
 Schema: [schemas/policy.v1.schema.json](schemas/policy.v1.schema.json).
@@ -132,11 +143,11 @@ Schema: [schemas/policy.v1.schema.json](schemas/policy.v1.schema.json).
 ### `ledger` and `explain`
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat ledger
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat explain REQUIRED_ADDED
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat ledger
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat explain REQUIRED_ADDED
 ```
 
-`ledger` prints `COMPLETENESS_LEDGER`: every JSON Schema keyword and MCP catalog field the engine knows, with status `proven` / `witnessed` / `review` / `annotation` / `excluded`. Current summary: proven 11, witnessed 37, review 19, annotation 10, excluded 12.
+`ledger` prints `COMPLETENESS_LEDGER`: every JSON Schema keyword and MCP catalog field the engine knows, with status `proven` / `witnessed` / `review` / `annotation` / `excluded`. Current summary: proven 11, witnessed 38, review 18, annotation 10, excluded 12.
 
 ### GitHub Action
 
@@ -155,7 +166,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MiracAkdag/mcp-compat@v0.6.0
+      - uses: MiracAkdag/mcp-compat@v0.7.0
         with:
           baseline: mcp-tools.json
           command: node server.js
@@ -165,7 +176,7 @@ jobs:
           sarif-file: mcp-compat.sarif
 ```
 
-Pin `uses:` to a full commit SHA for the strongest supply-chain pin. `v0.6.0` is the release tag. Major tags can move. Sticky pull-request comments stay off unless `comment: true`; fork PRs never get a write comment. Trigger with `pull_request`, never `pull_request_target`. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) and delete the `if: false` guard.
+Pin `uses:` to a full commit SHA for the strongest supply-chain pin. `v0.7.0` is the release tag. Major tags can move. Sticky pull-request comments stay off unless `comment: true`; fork PRs never get a write comment. Trigger with `pull_request`, never `pull_request_target`. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) and delete the `if: false` guard.
 
 ### Weekly drift observatory
 
@@ -215,24 +226,25 @@ node dist/cli.js check mcp-tools.json -- npx -y @modelcontextprotocol/server-eve
 ## Commands
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay catalog.json traces.jsonl
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat snapshot --out baseline.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check baseline.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check baseline.json --http https://example.com/mcp
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat update baseline.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat host baseline.json candidate.json --host claude-code --server-key notes
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat behavior --allow search_notes -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat ledger
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat explain TOOL_REMOVED
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat compare baseline.json candidate.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay catalog.json traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat extract-traces mcp.log --out traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat snapshot --out baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check baseline.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat update baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat host baseline.json candidate.json --host claude-code --server-key notes
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat behavior --allow search_notes -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat ledger
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat explain TOOL_REMOVED
 ```
 
 Accepted catalog files: `{ "tools": [ ... ] }`, a JSON-RPC `tools/list` response, a bare tool array, or a lockfile written by `snapshot`. Traces: a JSON array, `{ "traces": [ ... ] }`, or JSONL. Schema: [schemas/traces.v1.schema.json](schemas/traces.v1.schema.json).
 
 Exit codes: `0` pass, `1` findings at the fail level, `2` bad input or capture failure.
 
-Live capture speaks `2026-07-28` per-request metadata and the older `initialize` handshake. It drains pagination, including an empty-string cursor. Details: [docs/live-capture.md](docs/live-capture.md).
+Live capture speaks `2026-07-28` per-request metadata and the older `initialize` handshake. It drains pagination, including an empty-string cursor. HTTP capture pins the connection to the DNS address it validated, which closes DNS rebinding. Details: [docs/live-capture.md](docs/live-capture.md).
 
 Rewrite a committed baseline only after a reviewed change, on a developer machine, with `update`. CI runs `check` and never writes the baseline. `snapshot --out` and `update` refuse to write when `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `JENKINS_URL`, `BUILDKITE`, `GITLAB_CI`, or `CIRCLECI` is set to a truthy value.
 
@@ -244,18 +256,20 @@ Rewrite a committed baseline only after a reviewed change, on a developer machin
 | Optional input became required | breaking |
 | Input type or enum narrowed | breaking |
 | Input bounds tightened | breaking |
+| Input `pattern` narrowed | breaking |
 | `additionalProperties` closed, or open → schema | breaking |
 | `oneOf` overlap after a widened branch | breaking |
 | `execution.taskSupport` moved to `required` | breaking |
 | Required output field no longer guaranteed | breaking |
 | Tool or optional input added | compatible |
-| Input enum or bounds widened | compatible |
+| Input enum, bounds, or `pattern` widened | compatible |
 | Output type, enum, or bounds tightened | compatible (stronger guarantee) |
 | Output type, enum, or bounds widened | review |
 | Description, title, annotation, or tool `_meta` changed | review |
 | Unproven `$ref` / unknown keyword changed | review |
+| `pattern` change outside the supported regex fragment | review |
 
-Same-document `$ref` values, including nested JSON Pointers, are inlined together with sibling keywords, then the directional rules run. `$dynamicRef` uses a static `$defs` / `$dynamicAnchor` fallback when that target is unique. Remote, recursive, or unresolvable refs stay `review`. Composition the checker cannot prove is `review`, never a silent pass.
+Same-document `$ref` values, including nested JSON Pointers, are inlined together with sibling keywords, then the directional rules run. `$dynamicRef` uses a static `$defs` / `$dynamicAnchor` fallback when that target is unique. Remote, recursive, or unresolvable refs stay `review`. Composition the checker cannot prove is `review`, never a silent pass. Changed `pattern` values are decided by an NFA regex inclusion prover, and equivalent rewrites produce no finding.
 
 ## Library
 

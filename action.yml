@@ -87,7 +87,7 @@ inputs:
       Prefer a release tag or commit SHA. Floating refs such as main or latest
       are refused.
     required: false
-    default: "0.6.0"
+    default: "0.7.0"
   github-token:
     description: >
       Token for a sticky pull request comment on same-repository PRs.

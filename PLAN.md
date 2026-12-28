@@ -4,19 +4,24 @@
 
 This file is the public engineering roadmap. Shipped behavior is documented in the README and in [docs/](docs/).
 
-## Status: v0.6.0
+## Status: v0.7.0
 
-The latest GitHub release is `v0.6.0`, and `package.json` reads `0.6.0`. [CI run 52212904676](https://github.com/MiracAkdag/mcp-compat/actions/runs/52212904676) on `main` is green across all 9 jobs.
+This tree is `v0.7.0`, and `package.json` reads `0.7.0`. The first live drift observatory run, [52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353), caught a real AWS Marketplace regex break. See [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md).
 
-v0.6.0 adds:
+v0.7.0 adds:
+
+- **Shipped:** regular `pattern` containment. An NFA regex inclusion prover decides changed patterns as `PATTERN_NARROWED`, `PATTERN_WIDENED`, or an equivalent rewrite, with shortest Ajv-certified witnesses for breaks
+- **Shipped:** IP-pinned HTTP fetch. HTTP/HTTPS capture connects only to the DNS address it validated, which closes DNS rebinding
+- `extract-traces` CLI and library for turning JSON-RPC call logs into replay JSONL
+- Bundled `examples/traces.jsonl`, resolved by `replay` from any directory, and a `replay` check in the `github-npx` CI job
+
+v0.7.0 also carries forward:
 
 - Offline `replay <catalog> <traces>` of recorded `tools/call` arguments against a catalog, with zero live tool execution
 - Weekly corpus drift observatory (`.github/workflows/corpus-drift.yml`) that re-checks pinned public HTTP catalogs and never rewrites `corpus/`
 - Consecutive-release chains under `corpus/chains/` so upgrade hops are measured across adjacent published versions, not only one-hop majors
 - Dual-strategy seeded Ajv fuzzer: 1000 pairs (600 input + 400 output, 30 mixed-dialect), grammar sampler plus adversarial boundary samples
 - Honest sample-oracle reporting: 114 Ajv-confirmed breaks / 1000 pairs, 0 observed silent FNs under that oracle, and 171/171 (100.0%) certified witnesses, with the caveat that this does not prove universal JSON Schema containment
-
-v0.6.0 also carries forward:
 
 - Directional `compare` / `snapshot` / `check` / `update` with Ajv-certified witnesses
 - Dual-era live capture (stdio and Streamable HTTP), pagination drain, lockfile `mcp-catalog-compat.lock.v1`
@@ -27,7 +32,7 @@ v0.6.0 also carries forward:
 - `host` name-budget assembly and opt-in `behavior` with an explicit allowlist
 - Pinned `tools/list` corpus and historical breaking pairs
 
-The npm package is unpublished. Public installs use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0`.
+The npm package is unpublished. Public installs use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0`.
 
 ## Compatibility model
 
@@ -53,10 +58,15 @@ load catalog or capture tools/list
               ├─ tool set
               ├─ inputSchema  (caller direction)
               ├─ outputSchema (reader / covariant)
+              ├─ pattern containment (NFA product automaton)
               ├─ taskSupport / _meta / descriptions
               └─ witness + Ajv certify
         →  policy waivers
         →  text | json | markdown | SARIF
+
+JSON-RPC call log
+        →  extract-traces
+        →  replay JSONL
 
 recorded tools/call traces + catalog
         →  replayTraces (offline Ajv)
@@ -84,10 +94,6 @@ The pin set is small on purpose. Next captures, still `tools/list` only and stil
 - Rust and Java MCP servers with pinned releases
 - Auth-gated SaaS catalogs that can be listed with operator-held credentials, stored as redacted lockfiles
 
-### IP-pinned HTTP fetch
-
-HTTP capture currently resolves DNS, refuses blocked addresses, then `fetch`es the original URL. Pinning the later TCP connection to the inspected address would close the remaining rebinding gap.
-
 ## Non-goals
 
 - Prompt-injection, rug-pull, or description-poison scoring
@@ -95,7 +101,7 @@ HTTP capture currently resolves DNS, refuses blocked addresses, then `fetch`es t
 - Protocol conformance matrices
 - Calling tools by default, or treating `readOnlyHint` as permission
 - YAML scenario runners
-- Full JSON Schema 2020-12 equivalence, remote `$ref`, or regex-language containment
+- Full JSON Schema 2020-12 equivalence, remote `$ref`, or regex containment outside the supported regular fragment
 - Faithful emulation of every host's assembled catalog
 - A registry clone or hosted policy SaaS
 - Telemetry

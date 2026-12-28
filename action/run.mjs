@@ -229,7 +229,7 @@ export function resolveCliLaunch({
     }
   }
 
-  const version = (env.INPUT_VERSION ?? "0.6.0").trim() || "0.6.0";
+  const version = (env.INPUT_VERSION ?? "0.7.0").trim() || "0.7.0";
   if (!VERSION_RE.test(version)) {
     throw new Error(`Invalid version input: ${version}`);
   }

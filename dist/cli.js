@@ -8579,7 +8579,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
 // src/mcp/protocol.ts
 var CLIENT_NAME = "mcp-catalog-compat";
-var CLIENT_VERSION = "0.6.0";
+var CLIENT_VERSION = "0.7.0";
 var MODERN_PROTOCOL_VERSION = "2026-07-28";
 var LEGACY_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [

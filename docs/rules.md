@@ -103,7 +103,9 @@ A singleton `enum` is equivalent to `const`. The compare normalizes that pair be
 | `MIN_ITEMS_*` / `MAX_ITEMS_*` / `MIN_PROPERTIES_*` / `MAX_PROPERTIES_*` / `MIN_CONTAINS_*` / `MAX_CONTAINS_*` | same directional pattern as length bounds | input / output | Array, object, and `contains` counts. |
 | `PATTERN_ADDED` | input: breaking; output: compatible | input / output | Candidate adds a `pattern`. |
 | `PATTERN_REMOVED` | input: compatible; output: review | input / output | Candidate removes the previous `pattern`. |
-| `PATTERN_CHANGED` | review | input / output | `pattern` string changed. |
+| `PATTERN_CHANGED` | review | input / output | `pattern` string changed and could not be decided by the regular NFA inclusion prover (unsupported syntax or state budget). |
+| `PATTERN_NARROWED` | input: breaking; output: compatible | input / output | NFA product-automaton proved the candidate pattern rejects a string accepted by baseline, with an Ajv-certified shortest witness. |
+| `PATTERN_WIDENED` | input: compatible; output: breaking | input / output | NFA product-automaton proved the candidate pattern accepts a string rejected by baseline, with an Ajv-certified shortest witness. |
 | `UNIQUE_ITEMS_ADDED` | input: breaking; output: compatible | input / output | Candidate now requires `uniqueItems`. |
 | `UNIQUE_ITEMS_REMOVED` | input: compatible; output: review | input / output | Candidate no longer requires `uniqueItems`. |
 | `CONTAINS_ADDED` | input: breaking; output: compatible | input / output | Candidate adds `contains`. |
@@ -139,7 +141,7 @@ A singleton `enum` is equivalent to `const`. The compare normalizes that pair be
 | `DEPENDENT_SCHEMA_ADDED` | input: breaking; output: compatible | input / output | Candidate adds `dependentSchemas`. |
 | `DEPENDENT_SCHEMA_REMOVED` | input: compatible; output: review | input / output | Candidate removes `dependentSchemas`. |
 | `PATTERN_PROPERTIES_ADDED` | input: breaking; output: compatible | input / output | Candidate adds `patternProperties`. |
-| `PATTERN_PROPERTIES_REMOVED` | input: compatible; output: review | input / output | Candidate removes `patternProperties`. |
+| `PATTERN_PROPERTIES_REMOVED` | input: breaking (closed object) / compatible (open object); output: review | input / output | Candidate removes `patternProperties`; breaking with certified key witness when extras are closed. |
 
 On a flat object, `additionalProperties: false` and `unevaluatedProperties: false` are equivalent. The compare does not emit a close finding for that rewrite.
 

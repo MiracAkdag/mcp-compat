@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- NFA regex inclusion prover for changed `pattern` and `propertyNames.pattern` values. A Thompson NFA and minterm product-automaton search decides containment. On input, a narrowing is `PATTERN_NARROWED` (`breaking`) with a shortest Ajv-certified witness and a widening is `PATTERN_WIDENED` (`compatible`). Output schemas use the reverse direction. Equivalent rewrites produce no finding. Unsupported constructs, oversized repetitions, and state-budget overflows stay `PATTERN_CHANGED` (`review`). Library export: `checkPatternContainment`.
+- IP-pinned HTTP/HTTPS transport. Capture resolves a hostname once, validates every returned address, and connects only to the validated address, which closes DNS rebinding. The `Host` header, TLS SNI, certificate verification, redirect refusal, and body-size caps are preserved.
+- `extract-traces <log>` extracts `tools/call` requests from JSONL, JSON, or mixed logs into replay JSONL. It runs offline. Flags: `--out` (refuses to overwrite a symlink), `--strip-key`, and `--no-dedupe`. Library exports: `extractTracesFromText`, `extractTracesFromFile`, and `formatTracesJsonl`.
+- Bundled `examples/traces.jsonl`. `replay` resolves a missing `examples/<name>.jsonl` to the bundled example from any directory.
+- The `github-npx` CI job runs `replay` against Chrome DevTools MCP `1.7.0` (pass) and `1.8.0` (fail).
+- Live catch: drift observatory run [52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353) found `PATTERN_NARROWED` on three AWS Marketplace MCP tools on 2026-12-28. Case study: `docs/aws-marketplace-regex-break.md`.
+- Public pins move to `v0.7.0`.
+
 ## 0.6.0
 
 - Test setup in `test/setup.ts` clears `GITHUB_ACTIONS` and the other CI detection variables (`CI`, `TF_BUILD`, `JENKINS_URL`, `BUILDKITE`, `GITLAB_CI`, `CIRCLECI`). `snapshot --out` and `update` refuse to write when those variables are set, so leaving `GITHUB_ACTIONS=true` in the runner environment made the local-write tests fail on the tagged v0.5.0 CI run `52202190737`.
