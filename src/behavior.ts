@@ -1,3 +1,4 @@
+import { stableStringify } from "./canonical.js";
 import { CaptureError } from "./mcp/errors.js";
 import { isFailure, isRecord, isSuccess, type JsonRpcMessage } from "./mcp/jsonrpc.js";
 import { captureCatalog, type SnapshotTarget } from "./snapshot.js";
@@ -5,6 +6,8 @@ import type { Finding, ToolDef } from "./types.js";
 import { generateMinimalArgs, requiredPropertyNames } from "./behavior/args.js";
 import { openCallSession, type CallSession } from "./behavior/session.js";
 import { validateStructuredContent } from "./behavior/validate.js";
+
+type ErrorChannel = "jsonrpc-error" | "isError" | "success";
 
 export interface BehaviorOptions {
   target: SnapshotTarget;
@@ -151,13 +154,14 @@ async function liveTool(
       return report;
     }
     if (outcome.kind === "timeout") throw outcome.error;
-    if (outcome.kind === "error" || resultIsError(outcome.message)) {
+    const channel = outcome.kind === "error" ? "jsonrpc-error" : resultChannel(outcome.message);
+    if (channel === "jsonrpc-error" || channel === "isError") {
       findings.push({
         severity: "breaking",
         code: "BEHAVIOR_CALL_FAILED",
         tool: name,
         path: `/tools/${name}`,
-        message: callFailureMessage(name, outcome),
+        message: callFailureMessage(name, outcome, channel),
         fix: "Return a successful tools/call result for arguments that satisfy inputSchema.",
       });
     } else {
@@ -236,10 +240,26 @@ async function invoke(
 
 function checkOutput(tool: ToolDef, message: JsonRpcMessage, findings: Finding[]): void {
   if (tool.outputSchema === undefined) return;
-  if (!isSuccess(message) || !isRecord(message.result)) return;
-  if (!("structuredContent" in message.result) || message.result.structuredContent === undefined) return;
+  if (resultChannel(message) !== "success") return;
+  if (!isSuccess(message) || !isRecord(message.result)) {
+    findings.push(contentMissing(tool.name));
+    findings.push(structuredContentMissing(tool.name));
+    return;
+  }
 
-  const issues = validateStructuredContent(tool.outputSchema, message.result.structuredContent);
+  const result = message.result;
+  const content = result.content;
+  if (!Array.isArray(content)) {
+    findings.push(contentMissing(tool.name));
+  }
+
+  const structured = result.structuredContent;
+  if (!("structuredContent" in result) || structured === undefined) {
+    findings.push(structuredContentMissing(tool.name));
+    return;
+  }
+
+  const issues = validateStructuredContent(tool.outputSchema, structured);
   for (const issue of issues) {
     findings.push({
       severity: "breaking",
@@ -250,18 +270,83 @@ function checkOutput(tool: ToolDef, message: JsonRpcMessage, findings: Finding[]
       fix: "Return structuredContent that satisfies the declared outputSchema.",
     });
   }
+
+  if (!Array.isArray(content)) return;
+  const parsed = singleJsonTextEntry(content);
+  if (parsed === undefined) return;
+  if (stableStringify(parsed) !== stableStringify(structured)) {
+    findings.push({
+      severity: "review",
+      code: "BEHAVIOR_CONTENT_MISMATCH",
+      tool: tool.name,
+      path: `/tools/${tool.name}/content`,
+      message: `Tool "${tool.name}" structuredContent ${shortJson(structured)} disagrees with content JSON ${shortJson(parsed)}.`,
+      fix: "Return the same JSON value in structuredContent and in the text content entry.",
+    });
+  }
+}
+
+function resultChannel(message: JsonRpcMessage): ErrorChannel {
+  try {
+    if (isFailure(message)) return "jsonrpc-error";
+    if (resultIsError(message)) return "isError";
+    if (isSuccess(message)) return "success";
+    return "jsonrpc-error";
+  } catch {
+    return "jsonrpc-error";
+  }
 }
 
 function resultIsError(message: JsonRpcMessage): boolean {
   return isSuccess(message) && isRecord(message.result) && message.result.isError === true;
 }
 
-function callFailureMessage(name: string, outcome: InvokeOutcome): string {
+function singleJsonTextEntry(content: unknown[]): unknown | undefined {
+  const parsed: unknown[] = [];
+  for (const entry of content) {
+    if (!isRecord(entry) || entry.type !== "text" || typeof entry.text !== "string") continue;
+    try {
+      parsed.push(JSON.parse(entry.text) as unknown);
+    } catch {
+      // Non-JSON text is not comparable to structuredContent.
+    }
+  }
+  return parsed.length === 1 ? parsed[0] : undefined;
+}
+
+function contentMissing(name: string): Finding {
+  return {
+    severity: "breaking",
+    code: "BEHAVIOR_CONTENT_MISSING",
+    tool: name,
+    path: `/tools/${name}/content`,
+    message: `Tool "${name}" succeeded without a content array. The MCP tools/call result requires content.`,
+    fix: "Return a content array on every successful tools/call result.",
+  };
+}
+
+function structuredContentMissing(name: string): Finding {
+  return {
+    severity: "breaking",
+    code: "BEHAVIOR_STRUCTURED_CONTENT_MISSING",
+    tool: name,
+    path: `/tools/${name}/structuredContent`,
+    message: `Tool "${name}" declares outputSchema but returned no structuredContent on a non-error call.`,
+    fix: "Return structuredContent that satisfies outputSchema on every successful tools/call.",
+  };
+}
+
+function shortJson(value: unknown): string {
+  const text = JSON.stringify(value);
+  return text.length > 80 ? `${text.slice(0, 77)}...` : text;
+}
+
+function callFailureMessage(name: string, outcome: InvokeOutcome, channel: ErrorChannel): string {
   if (outcome.kind === "error") {
     const detail = isFailure(outcome.message) ? outcome.message.error.message : "JSON-RPC error";
     return `Tool "${name}" failed with a proven argument object: ${detail}`;
   }
-  if (outcome.kind === "success" && resultIsError(outcome.message)) {
+  if (channel === "isError") {
     return `Tool "${name}" returned isError: true for a proven argument object.`;
   }
   return `Tool "${name}" failed with a proven argument object.`;

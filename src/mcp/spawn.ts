@@ -13,9 +13,10 @@ const WINDOWS_SHIM_SCRIPTS: Record<string, string[]> = {
 };
 
 // Child stdio processes receive only this allowlist from the parent environment,
-// plus variables passed explicitly through --env. NODE_PATH is copied when present.
-// PATH, PATHEXT, SYSTEMROOT, WINDIR, COMSPEC, HOME, USERPROFILE, APPDATA,
-// LOCALAPPDATA, TEMP, TMP, LANG, LC_ALL, NODE_PATH.
+// plus variables passed explicitly through --env. NODE_PATH is not copied from
+// the parent so a parent module path cannot hijack the child. PATH, PATHEXT,
+// SYSTEMROOT, WINDIR, COMSPEC, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP,
+// TMP, LANG, LC_ALL.
 const CHILD_ENV_ALLOWLIST = [
   "PATH",
   "PATHEXT",
@@ -30,10 +31,42 @@ const CHILD_ENV_ALLOWLIST = [
   "TMP",
   "LANG",
   "LC_ALL",
-  "NODE_PATH",
 ] as const;
 
 const CHILD_ENV_ALLOWLIST_SET = new Set<string>(CHILD_ENV_ALLOWLIST);
+
+const SECRET_ARGV_FLAGS = new Set([
+  "--api-key",
+  "--token",
+  "--secret",
+  "--password",
+  "--auth",
+  "--bearer",
+  "-k",
+]);
+
+const SECRET_ARGV_PREFIXES = [
+  "--api-key=",
+  "--token=",
+  "--secret=",
+  "--password=",
+  "--auth=",
+  "--bearer=",
+  "-k=",
+];
+
+const SECRET_ENV_KEY = /(^|_)(API_KEY|TOKEN|SECRET|PASSWORD|PASS|AUTH|BEARER|CREDENTIAL)(_|$)/i;
+const SECRET_QUERY_KEY = /^(token|access_token|api_key|api-key|apikey|key|password|secret|auth|bearer)$/i;
+const SECRET_PATH_PREV = new Set([
+  "token",
+  "tokens",
+  "bearer",
+  "access_token",
+  "api_key",
+  "api-key",
+  "apikey",
+  "key",
+]);
 
 export interface SpawnTarget {
   command: string;
@@ -88,6 +121,83 @@ export function buildChildEnv(
     env[key] = value;
   }
   return env;
+}
+
+export function redactArgv(args: string[]): string[] {
+  const redacted: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    const prefix = SECRET_ARGV_PREFIXES.find((item) => arg.toLowerCase().startsWith(item));
+    if (prefix) {
+      redacted.push(`${arg.slice(0, prefix.length)}[redacted]`);
+      continue;
+    }
+    if (SECRET_ARGV_FLAGS.has(arg.toLowerCase())) {
+      redacted.push(arg);
+      const next = args[index + 1];
+      if (next !== undefined && !next.startsWith("-")) {
+        redacted.push("[redacted]");
+        index += 1;
+      }
+      continue;
+    }
+    const envRedacted = redactEnvStyleArg(arg);
+    if (envRedacted !== undefined) {
+      redacted.push(envRedacted);
+      continue;
+    }
+    redacted.push(redactArgValue(arg));
+  }
+  return redacted;
+}
+
+function redactEnvStyleArg(arg: string): string | undefined {
+  if (arg.includes("://")) return undefined;
+  const eq = arg.indexOf("=");
+  if (eq <= 0) return undefined;
+  const key = arg.slice(0, eq);
+  if (!SECRET_ENV_KEY.test(key)) return undefined;
+  return `${key}=[redacted]`;
+}
+
+function redactUrlPath(pathname: string): string {
+  const parts = pathname.split("/");
+  return parts
+    .map((segment, index) => {
+      const prev = (parts[index - 1] ?? "").toLowerCase();
+      if (segment && SECRET_PATH_PREV.has(prev)) return "[redacted]";
+      return segment;
+    })
+    .join("/");
+}
+
+function redactArgValue(value: string): string {
+  if (!value.includes("://") && !value.includes("?")) return value;
+  try {
+    const parsed = new URL(value);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SECRET_QUERY_KEY.test(key)) {
+        parsed.searchParams.set(key, "[redacted]");
+      }
+    }
+    parsed.pathname = redactUrlPath(parsed.pathname);
+    let redacted = parsed.toString();
+    if (parsed.username || parsed.password) {
+      redacted = redacted.replace(/:\/\/[^/@]*@/, "://[redacted]@");
+    }
+    return redacted;
+  } catch {
+    return value
+      .replace(/:\/\/([^/@\s]+):([^/@\s]+)@/g, "://[redacted]:[redacted]@")
+      .replace(
+        /([?&](?:access_token|api_key|api-key|apikey|token|key|password|secret|auth|bearer)=)[^&]*/gi,
+        "$1[redacted]",
+      )
+      .replace(
+        /\/(tokens?|apikey|api-key|api_key|key|bearer|access_token)\/[^/?#\s]+/gi,
+        "/$1/[redacted]",
+      );
+  }
 }
 
 function shimName(command: string): string | undefined {

@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-27T08:20:00.000Z",
+  "capturedAt": "2026-12-28T00:35:49.153Z",
   "snapshots": [
     {
       "name": "@playwright/mcp",
@@ -9,6 +9,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 22,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@playwright/mcp@0.0.71"]
     },
     {
@@ -19,6 +21,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 23,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@playwright/mcp@0.0.72"]
     },
     {
@@ -29,6 +33,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 2,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@upstash/context7-mcp@1.0.33"]
     },
     {
@@ -39,6 +45,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 2,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@upstash/context7-mcp@2.0.0"]
     },
     {
@@ -49,6 +57,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 29,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "chrome-devtools-mcp@1.7.0"]
     },
     {
@@ -59,6 +69,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 29,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "chrome-devtools-mcp@1.8.0"]
     },
     {
@@ -69,6 +81,8 @@
       "protocolVersion": "2024-11-05",
       "toolCount": 26,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@modelcontextprotocol/server-github@2025.4.8"]
     },
     {
@@ -79,6 +93,8 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 48,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "go",
       "launch": ["github-mcp-server", "stdio"],
       "provenance": "Official GitHub release v2.4.2 Windows x86_64 binary. tools/list succeeded without credentials. The committed launch profile uses the portable command name, not a local download path."
     },
@@ -90,37 +106,155 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 1,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@modelcontextprotocol/server-sequential-thinking@2.2.2"]
+    },
+    {
+      "name": "mcp-server-time",
+      "package": "mcp-server-time",
+      "version": "2026.7.10",
+      "file": "pairs/python-mcp-server-time@2026.7.10.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 2,
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": ["uvx", "--exclude-newer", "2026-07-11T00:00:00Z", "mcp-server-time==2026.7.10", "--local-timezone", "UTC"]
+    },
+    {
+      "name": "mcp-server-fetch",
+      "package": "mcp-server-fetch",
+      "version": "2026.7.10",
+      "file": "pairs/python-mcp-server-fetch@2026.7.10.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 1,
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": ["uvx", "--exclude-newer", "2026-07-11T00:00:00Z", "mcp-server-fetch==2026.7.10"]
+    },
+    {
+      "name": "mcp-server-git",
+      "package": "mcp-server-git",
+      "version": "2026.7.10",
+      "file": "pairs/python-mcp-server-git@2026.7.10.json",
+      "era": "legacy",
+      "protocolVersion": "2025-11-25",
+      "toolCount": 12,
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": ["uvx", "--exclude-newer", "2026-07-11T00:00:00Z", "mcp-server-git==2026.7.10"]
     }
   ],
   "pairs": [
     {
       "id": "playwright-rename",
       "title": "MCP tool renamed",
+      "kind": "upgrade",
+      "expectedVerdict": "breaking",
       "baseline": "pairs/playwright-mcp@0.0.71.json",
       "candidate": "pairs/playwright-mcp@0.0.72.json",
-      "breaking": ["TOOL_REMOVED", "PROPERTY_REMOVED"]
+      "breaking": ["PROPERTY_REMOVED", "TOOL_REMOVED"]
     },
     {
       "id": "context7-major",
       "title": "required parameter added",
+      "kind": "upgrade",
+      "expectedVerdict": "breaking",
       "baseline": "pairs/context7-mcp@1.0.33.json",
       "candidate": "pairs/context7-mcp@2.0.0.json",
-      "breaking": ["TOOL_REMOVED", "REQUIRED_ADDED"]
+      "breaking": ["REQUIRED_ADDED", "TOOL_REMOVED"]
     },
     {
       "id": "chrome-pageId",
       "title": "required parameter added",
+      "kind": "upgrade",
+      "expectedVerdict": "breaking",
       "baseline": "pairs/chrome-devtools-mcp@1.7.0.json",
       "candidate": "pairs/chrome-devtools-mcp@1.8.0.json",
-      "breaking": ["REQUIRED_ADDED"]
+      "breaking": ["PROPERTY_REMOVED", "REQUIRED_ADDED"]
     },
     {
       "id": "github-consolidation",
       "title": "MCP tool renamed",
+      "kind": "migration",
+      "expectedVerdict": "breaking",
       "baseline": "pairs/server-github@2025.4.8.json",
       "candidate": "pairs/github-mcp-server@2.4.2.json",
-      "breaking": ["TOOL_REMOVED"]
+      "breaking": [
+        "ENUM_NARROWED",
+        "MAXIMUM_ADDED",
+        "MINIMUM_ADDED",
+        "MIN_LENGTH_ADDED",
+        "PROPERTY_REMOVED",
+        "REQUIRED_ADDED",
+        "TOOL_REMOVED"
+      ]
+    },
+    {
+      "id": "playwright-0.0.72-to-0.0.88",
+      "title": "screenshot scale required",
+      "kind": "upgrade",
+      "expectedVerdict": "breaking",
+      "baseline": "pairs/playwright-mcp@0.0.72.json",
+      "candidate": "@playwright-mcp@0.0.88.json",
+      "breaking": ["REQUIRED_ADDED"]
+    },
+    {
+      "id": "chrome-1.8.0-to-1.17.0",
+      "title": "additionalProperties closed",
+      "kind": "upgrade",
+      "expectedVerdict": "breaking",
+      "baseline": "pairs/chrome-devtools-mcp@1.8.0.json",
+      "candidate": "chrome-devtools-mcp@1.17.0.json",
+      "breaking": [
+        "ADDITIONAL_PROPERTIES_CLOSED",
+        "ENUM_NARROWED",
+        "MAXIMUM_ADDED",
+        "MINIMUM_ADDED",
+        "PROPERTY_REMOVED",
+        "TYPE_NARROWED"
+      ]
+    },
+    {
+      "id": "context7-2.0.0-to-4.9.20",
+      "title": "compatible Context7 upgrade",
+      "kind": "upgrade",
+      "expectedVerdict": "compatible",
+      "baseline": "pairs/context7-mcp@2.0.0.json",
+      "candidate": "@upstash-context7-mcp@4.9.20.json",
+      "breaking": []
+    },
+    {
+      "id": "python-time-2026.7.10-to-2026.12.25",
+      "title": "Python time outputSchema added",
+      "kind": "upgrade",
+      "expectedVerdict": "review",
+      "baseline": "pairs/python-mcp-server-time@2026.7.10.json",
+      "candidate": "python-mcp-server-time@2026.12.25.json",
+      "breaking": []
+    },
+    {
+      "id": "python-fetch-2026.7.10-to-2026.12.25",
+      "title": "Python fetch annotations changed",
+      "kind": "upgrade",
+      "expectedVerdict": "review",
+      "baseline": "pairs/python-mcp-server-fetch@2026.7.10.json",
+      "candidate": "python-mcp-server-fetch@2026.12.25.json",
+      "breaking": []
+    },
+    {
+      "id": "python-git-2026.7.10-to-2026.12.25",
+      "title": "Python git argument bounds added",
+      "kind": "upgrade",
+      "expectedVerdict": "breaking",
+      "baseline": "pairs/python-mcp-server-git@2026.7.10.json",
+      "candidate": "python-mcp-server-git@2026.12.25.json",
+      "breaking": ["MINIMUM_ADDED", "MIN_ITEMS_ADDED"]
     }
   ],
   "skipped": [
@@ -128,6 +262,8 @@
       "name": "@modelcontextprotocol/server-time",
       "version": "unpublished",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@modelcontextprotocol/server-time"],
       "skipped": "npm registry returned 404. The package is unpublished."
     },
@@ -135,6 +271,8 @@
       "name": "@modelcontextprotocol/server-git",
       "version": "unpublished",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "@modelcontextprotocol/server-git"],
       "skipped": "npm registry returned 404. The package is unpublished."
     },
@@ -142,6 +280,8 @@
       "name": "mcp-server-time",
       "version": "unpublished",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "mcp-server-time"],
       "skipped": "npm registry returned 404. The package is unpublished."
     },
@@ -149,6 +289,8 @@
       "name": "mcp-server-git",
       "version": "0.0.1-security",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "mcp-server-git"],
       "skipped": "The published npm name is a 0.0.1-security placeholder, not an official MCP catalog package."
     },
@@ -156,6 +298,8 @@
       "name": "github-mcp-server",
       "version": "1.8.7",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": ["npx", "-y", "github-mcp-server@1.8.7"],
       "skipped": "The npm package wrote a non-JSON line to stdout, so tools/list could not be captured. The official GitHub MCP server is the GitHub release binary, not this npm name."
     }

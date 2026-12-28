@@ -13,6 +13,8 @@ import {
 import { buildChildEnv, resolveSpawn } from "./spawn.js";
 
 const STDERR_LIMIT = 8_000;
+const STDIN_GRACE_MS = 500;
+const TERM_GRACE_MS = 500;
 
 export interface StdioTarget {
   command: string;
@@ -43,10 +45,14 @@ export class StdioTransport {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: false,
+      detached: process.platform !== "win32",
     });
 
     this.child.stdout.setEncoding("utf8");
     this.child.stderr.setEncoding("utf8");
+    this.child.stdin.on("error", () => {
+      // EPIPE after the child exits must not become an unhandled stream error.
+    });
     this.child.stdout.on("data", (chunk: string) => this.onStdout(chunk));
     this.child.stderr.on("data", (chunk: string) => this.onStderr(chunk));
     this.child.on("error", (error) => {
@@ -95,21 +101,28 @@ export class StdioTransport {
     if (this.closed) return;
     this.closed = true;
     this.failAll(new CaptureError("Capture closed."));
-    if (!this.child.stdin.destroyed) this.child.stdin.end();
-
-    const exited = await Promise.race([
-      onceExit(this.child).then(() => true),
-      delay(2_000).then(() => false),
-    ]);
-    if (!exited && this.child.exitCode === null) {
-      this.child.kill();
-      await Promise.race([onceExit(this.child), delay(1_000)]);
+    try {
+      if (!this.child.stdin.destroyed) this.child.stdin.end();
+    } catch {
+      // stdin may already be closed.
     }
+
+    if (await waitForExit(this.child, STDIN_GRACE_MS)) return;
+
+    sendSignal(this.child, "SIGTERM");
+    if (await waitForExit(this.child, TERM_GRACE_MS)) return;
+
+    forceKill(this.child);
+    await waitForExit(this.child, TERM_GRACE_MS);
   }
 
   private write(message: JsonRpcRequest | JsonRpcNotification | Record<string, unknown>): void {
     const line = `${JSON.stringify(message)}\n`;
-    this.child.stdin.write(line);
+    try {
+      this.child.stdin.write(line);
+    } catch {
+      // A closed stdin is reported through the error listener or a later timeout.
+    }
   }
 
   private onStdout(chunk: string): void {
@@ -212,9 +225,63 @@ export class StdioTransport {
   }
 }
 
+function waitForExit(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<boolean> {
+  if (alreadyExited(child)) return Promise.resolve(true);
+  return Promise.race([onceExit(child).then(() => true), delay(timeoutMs).then(() => alreadyExited(child))]);
+}
+
 function onceExit(child: ChildProcessWithoutNullStreams): Promise<void> {
-  if (child.exitCode !== null) return Promise.resolve();
+  if (alreadyExited(child)) return Promise.resolve();
   return new Promise((resolve) => child.once("exit", () => resolve()));
+}
+
+function alreadyExited(child: ChildProcessWithoutNullStreams): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+function sendSignal(child: ChildProcessWithoutNullStreams, signal: NodeJS.Signals): void {
+  if (alreadyExited(child) || child.pid === undefined) return;
+  try {
+    if (process.platform !== "win32") {
+      try {
+        process.kill(-child.pid, signal);
+        return;
+      } catch {
+        // Fall through to killing the child directly.
+      }
+    }
+    child.kill(signal);
+  } catch {
+    // Child already exited.
+  }
+}
+
+function forceKill(child: ChildProcessWithoutNullStreams): void {
+  if (alreadyExited(child) || child.pid === undefined) return;
+  try {
+    if (process.platform === "win32") {
+      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        shell: false,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      killer.on("error", () => {
+        try {
+          child.kill();
+        } catch {
+          // Child already exited.
+        }
+      });
+      return;
+    }
+    sendSignal(child, "SIGKILL");
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // Child already exited.
+    }
+  }
 }
 
 function delay(ms: number): Promise<void> {

@@ -1,0 +1,87 @@
+{
+  "capabilities": {
+    "experimental": {},
+    "tools": {
+      "listChanged": false
+    }
+  },
+  "era": "legacy",
+  "format": "mcp-catalog-compat.lock.v1",
+  "hash": "a649f9ab44d9877d81e66c05c61ccad6bd6f7cca49ae290af31a84281d51fcb2",
+  "launch": {
+    "args": [
+      "--exclude-newer",
+      "2026-07-11T00:00:00Z",
+      "mcp-server-time==2026.7.10",
+      "--local-timezone",
+      "UTC"
+    ],
+    "command": "uvx",
+    "transport": "stdio"
+  },
+  "pagination": {
+    "complete": true,
+    "pages": 1
+  },
+  "protocolVersion": "2025-11-25",
+  "serverInfo": {
+    "name": "mcp-time",
+    "version": "1.28.1"
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Convert time between timezones",
+      "inputSchema": {
+        "properties": {
+          "source_timezone": {
+            "description": "Source IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Use 'UTC' as local timezone if no source timezone provided by the user.",
+            "type": "string"
+          },
+          "target_timezone": {
+            "description": "Target IANA timezone name (e.g., 'Asia/Tokyo', 'America/San_Francisco'). Use 'UTC' as local timezone if no target timezone provided by the user.",
+            "type": "string"
+          },
+          "time": {
+            "description": "Time to convert in 24-hour format (HH:MM)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_timezone",
+          "time",
+          "target_timezone"
+        ],
+        "type": "object"
+      },
+      "name": "convert_time"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Get current time in a specific timezone",
+      "inputSchema": {
+        "properties": {
+          "timezone": {
+            "description": "IANA timezone name (e.g., 'America/New_York', 'Europe/London'). Use 'UTC' as local timezone if no timezone provided by the user.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timezone"
+        ],
+        "type": "object"
+      },
+      "name": "get_current_time"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -55,6 +55,28 @@ describe("catalog files", () => {
     expect(catalog.launch).toEqual({ transport: "stdio", command: "node", args: ["server.js"] });
     expect(catalog.auth).toEqual({ envNames: ["MCP_TOKEN"] });
     expect(catalog.hash).toBe("abc");
+  });
+
+  it("refuses a symlink only when rejectSymlinks is set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-load-link-"));
+    const target = join(dir, "catalog.json");
+    const link = join(dir, "catalog-link.json");
+    writeFileSync(target, `${JSON.stringify({ tools: [{ name: "linked" }] }, null, 2)}\n`, "utf8");
+    try {
+      symlinkSync(target, link);
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      if (code === "EPERM" || code === "EACCES") return;
+      throw error;
+    }
+    expect(loadCatalogFile(link).tools[0]?.name).toBe("linked");
+    expect(() => loadCatalogFile(link, { rejectSymlinks: true })).toThrow(LoadError);
+  });
+
+  it("rejects catalog files over the size cap", () => {
+    const path = writeTemp({ tools: [{ name: "alpha", description: "x".repeat(64) }] });
+    expect(() => loadCatalogFile(path, { maxBytes: 16 })).toThrow(/size limit/);
+    expect(loadCatalogFile(path).tools[0]?.name).toBe("alpha");
   });
 });
 

@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MiracAkdag/mcp-compat/schemas/report.v1.schema.json",
+  "title": "mcp-catalog-compat report v1",
+  "description": "JSON output of mcp-catalog-compat --json (mcp-catalog-compat.report.v1).",
+  "type": "object",
+  "required": ["schemaVersion", "baselineTools", "candidateTools", "summary", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "mcp-catalog-compat.report.v1"
+    },
+    "baselineTools": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "candidateTools": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "waived": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/waivedFinding" }
+    },
+    "expiredWaivers": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/waiver" }
+    }
+  },
+  "$defs": {
+    "severity": {
+      "type": "string",
+      "enum": ["breaking", "review", "compatible"]
+    },
+    "dialect": {
+      "type": "string",
+      "enum": ["draft-2020-12", "draft-07", "draft-04", "unknown"]
+    },
+    "proof": {
+      "type": "string",
+      "enum": ["witness", "proven", "heuristic", "unproven"]
+    },
+    "witnessDirection": {
+      "type": "string",
+      "enum": ["input-rejected", "output-violated", "output-rejected"]
+    },
+    "summary": {
+      "type": "object",
+      "required": ["breaking", "review", "compatible", "waived", "expiredWaivers"],
+      "additionalProperties": false,
+      "properties": {
+        "breaking": { "type": "integer", "minimum": 0 },
+        "review": { "type": "integer", "minimum": 0 },
+        "compatible": { "type": "integer", "minimum": 0 },
+        "waived": { "type": "integer", "minimum": 0 },
+        "expiredWaivers": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["severity", "code", "path", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "severity": { "$ref": "#/$defs/severity" },
+        "code": { "type": "string", "minLength": 1 },
+        "tool": { "type": "string" },
+        "path": { "type": "string" },
+        "message": { "type": "string" },
+        "fix": { "type": "string" },
+        "witness": true,
+        "witnessCertified": { "type": "boolean" },
+        "witnessDirection": { "$ref": "#/$defs/witnessDirection" },
+        "dialect": { "$ref": "#/$defs/dialect" },
+        "proof": { "$ref": "#/$defs/proof" },
+        "waivedBy": { "type": "string" }
+      }
+    },
+    "waiver": {
+      "type": "object",
+      "required": ["rule", "owner", "expires", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "const": "*" }
+        },
+        "tool": { "type": "string" },
+        "path": { "type": "string" },
+        "owner": { "type": "string", "minLength": 1 },
+        "expires": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "adr": { "type": "string" }
+      }
+    },
+    "waivedFinding": {
+      "type": "object",
+      "required": ["finding", "waiver"],
+      "additionalProperties": false,
+      "properties": {
+        "finding": { "$ref": "#/$defs/finding" },
+        "waiver": { "$ref": "#/$defs/waiver" }
+      }
+    }
+  }
+}

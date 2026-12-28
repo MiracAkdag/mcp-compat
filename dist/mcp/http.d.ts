@@ -14,5 +14,6 @@ export declare function deleteSession(target: HttpTarget, sessionId: string, pro
 export declare function isModernHttpError(exchange: HttpExchange): boolean;
 export declare function shouldFallbackToLegacy(exchange: HttpExchange): boolean;
 export declare function assertHttpUrl(raw: string): URL;
+export declare function assertResolvedHttpHost(url: URL): Promise<void>;
 export declare function redactUrl(url: string): string;
 export declare function redactHeaderValue(name: string, value: string): string;

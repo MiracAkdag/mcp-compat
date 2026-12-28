@@ -35,3 +35,13 @@ export declare function assembleHostCatalog(input: AssembleHostCatalogInput): As
 /** Parse the tiny fixture shape `{ host, serverKey, tools }`. */
 export declare function loadHostCatalogFromUnknown(value: unknown, source: string): AssembleHostCatalogInput;
 export declare function loadHostCatalogFile(path: string): AssembleHostCatalogInput;
+/**
+ * Split host findings so identical baseline drops are not reported twice.
+ * Baseline-only findings stay tagged to the baseline catalog; candidate-only
+ * findings stay tagged to the candidate.
+ */
+export declare function diffHostCatalogFindings(baseline: AssembleHostCatalogResult, candidate: AssembleHostCatalogResult): {
+    baselineOnly: Finding[];
+    candidateOnly: Finding[];
+    shared: Finding[];
+};

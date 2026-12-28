@@ -1,5 +1,6 @@
 import type { ToolDef } from "../types.js";
 import { type HttpTarget } from "./http.js";
+import { type JsonRpcMessage } from "./jsonrpc.js";
 import { type StdioTarget } from "./stdio.js";
 export interface CaptureOptions {
     timeoutMs?: number;
@@ -26,6 +27,8 @@ export interface CapturedCatalog {
         name: string;
         version?: string;
     };
+    capabilities?: Record<string, unknown>;
+    instructions?: string;
     pagination: {
         pages: number;
         complete: true;
@@ -37,3 +40,4 @@ export interface CapturedCatalog {
 }
 export declare function captureStdio(target: StdioTarget, options?: CaptureOptions): Promise<CapturedCatalog>;
 export declare function captureHttp(target: HttpTarget, options?: CaptureOptions): Promise<CapturedCatalog>;
+export declare function isValidDiscoverResult(message: JsonRpcMessage): boolean;

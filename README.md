@@ -1,48 +1,74 @@
-# MCP tools/list breaking-change checker
+# MCP `tools/list` breaking-change checker
 
-Check whether yesterday's MCP clients can still call today's tools.
+Ajv-certified witness payloads. Yesterday's caller, today's catalog.
 
-MCP servers change a `tools/list` catalog the way APIs change a payload: a tool rename, a newly required argument, a narrowed enum. Agents do not get a compiler error. They call the old shape and fail in the session. `mcp-catalog-compat` captures a live catalog or reads a saved one, then classifies every change as **breaking**, **review**, or **compatible**.
+`mcp-catalog-compat` captures a live MCP `tools/list` catalog or reads a saved one, then classifies every change as **breaking**, **review**, or **compatible**. A tool rename, a newly required argument, or a narrowed enum does not produce a compiler error. The agent calls the old shape and fails in the session.
 
-A failing compare looks like this:
+A failing compare looks like this. This is Context7 `1.0.33` → `2.0.0` from the committed corpus:
 
 ```text
-4 breaking, 0 review, 0 compatible
+mcp-catalog-compat  2 baseline tools, 2 candidate tools
+2 breaking, 2 review, 1 compatible
 
-BREAKING TOOL_REMOVED list_notebooks /tools/list_notebooks
-  Tool "list_notebooks" is missing from the candidate.
-BREAKING ENUM_NARROWED search_notes /tools/search_notes/inputSchema/properties/format
-  Candidate rejects previously accepted values: "markdown".
-BREAKING REQUIRED_ADDED search_notes /tools/search_notes/inputSchema/properties/workspace
-  Property "workspace" is now required. Callers that omit it will fail.
-  fix: Keep "workspace" optional, or ship a new tool name.
-BREAKING OUTPUT_REQUIRED_REMOVED search_notes /tools/search_notes/outputSchema/properties/total
-  Output no longer guarantees required field "total".
+BREAKING TOOL_REMOVED get-library-docs /tools/get-library-docs
+  Tool "get-library-docs" is missing from the candidate.
+  fix: Keep the old name as an alias, or bump a major version and document the removal.
+BREAKING REQUIRED_ADDED resolve-library-id /tools/resolve-library-id/inputSchema/properties/query
+  Property "query" is now required. Callers that omit it will fail.
+  witness (certified): {"libraryName":""}
+  proof: witness
+  fix: Keep "query" optional, or ship a new tool name.
+REVIEW DESCRIPTION_CHANGED resolve-library-id /tools/resolve-library-id/description
+  Description of "resolve-library-id" changed. Models choose tools from this text, so the call pattern can change even when the schema does not.
+REVIEW LAUNCH_PROFILE_CHANGED /launch
+  Launch profile changed. The two catalogs may not have been listed the same way.
+  fix: Recapture the baseline with the same command, arguments, working directory, or URL.
+COMPATIBLE TOOL_ADDED query-docs /tools/query-docs
+  Tool "query-docs" was added.
 ```
 
-Install-free from GitHub, from any directory:
+`witness (certified)` means an independent Ajv oracle confirmed the payload: the baseline schema accepts it and the candidate schema rejects it (input), or the payload distinguishes the two output schemas. A payload that could not be certified is printed as `witness:` with `proof: heuristic`.
+
+## Real catalogs this checker already fails
+
+Committed historical pairs, compared with the v0.5.0 engine:
+
+| Pair | Counts | What yesterday's caller loses |
+| --- | --- | --- |
+| Playwright MCP `0.0.71` → `0.0.72` | 3 breaking, 2 review, 2 compatible | `browser_run_code` is gone (`TOOL_REMOVED`). `browser_network_requests` drops `requestBody` and `requestHeaders` under `additionalProperties: false`. |
+| Chrome DevTools MCP `1.7.0` → `1.8.0` | 27 breaking, 10 review, 2 compatible | Page-scoped tools such as `click` now require `pageId`. |
+| Context7 `1.0.33` → `2.0.0` | 2 breaking, 2 review, 1 compatible | `get-library-docs` is gone. `resolve-library-id` now requires `query`. Certified witness: `{"libraryName":""}`. |
+| GitHub MCP `@modelcontextprotocol/server-github@2025.4.8` → official `github-mcp-server@2.4.2` | 29 breaking, 101 review, 83 compatible | Nine old names disappear (`create_issue`, `get_issue`, `get_pull_request`, …). New names such as `issue_read` are `TOOL_ADDED`. |
+
+Case studies: [docs/mcp-tool-renamed.md](docs/mcp-tool-renamed.md), [docs/required-parameter-added.md](docs/required-parameter-added.md). Pin counts: [docs/corpus-report.md](docs/corpus-report.md).
+
+## Install and run
+
+The CLI name is `mcp-catalog-compat`. Source lives at [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The npm package `mcp-catalog-compat` is unpublished; install from a clone or from GitHub.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo breaking
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo live
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare examples/baseline.json examples/breaking.json
+git clone https://github.com/MiracAkdag/mcp-compat.git
+cd mcp-compat
+npm ci
+node dist/cli.js compare examples/baseline.json examples/breaking.json
+node dist/cli.js compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
 ```
 
-`demo`, `demo live`, and `compare examples/...` resolve the fixtures and demo servers bundled with the package. They do not need a clone. `demo live` snapshots the bundled server, checks the same catalog, then fails when a required field is added.
-
-Capture a live catalog, then check the same server:
+`dist/` is committed. After a release tag exists, pin that tag or a commit SHA. Until then, run the commit you cloned.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+node dist/cli.js demo
+node dist/cli.js demo breaking
+node dist/cli.js demo live
+node dist/cli.js snapshot --out mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+node dist/cli.js check mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
 ```
 
-The GitHub repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The CLI name is `mcp-catalog-compat`. Public commands use the GitHub `--package=` form above.
+`demo`, `compare examples/...`, and `compare corpus/pairs/...` resolve fixtures bundled with the package. `snapshot` and `check` list `tools/list`. They do not call tools. Everything after `--` is the server argv and is never parsed as a checker flag.
 
 ## Directional split
 
-This is a directional contract check. Input schemas are judged from the caller's side: the new server must still accept every argument object the old schema accepted. Output schemas are judged from the reader's side: the new result must still provide every field the old schema guaranteed.
+Input schemas are judged from the caller: the new server must still accept every argument object the old schema accepted. Output schemas are covariant: a tighter result (`number` → `integer`, a raised `minLength`) is a stronger guarantee. A lost required field, an opened closed object, or a type the old reader cannot consume is breaking. Output widening is `review`.
 
 | Change | Fixture | Default CI |
 | --- | --- | --- |
@@ -50,35 +76,81 @@ This is a directional contract check. Input schemas are judged from the caller's
 | `workspace` becomes required, `markdown` leaves the enum, `list_notebooks` disappears, `total` is no longer guaranteed | [`examples/breaking.json`](examples/breaking.json) | fail (`breaking`) |
 | Only the tool description is rewritten | [`examples/description-only.json`](examples/description-only.json) | pass; the finding is `review` |
 
+`--fail-on review` fails the description rewrite. Default CI fails only on `breaking`. Full matrix: [docs/compatibility.md](docs/compatibility.md).
+
+## Workflows
+
+### `compare` with certified witnesses
+
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo optional-add
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo breaking
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo description-only
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat demo live
+node dist/cli.js compare baseline.json candidate.json
+node dist/cli.js compare baseline.json candidate.json --json
+node dist/cli.js compare baseline.json candidate.json --sarif
 ```
 
-`--fail-on review` fails the description rewrite. Default CI fails only on `breaking`. The full matrix, including rows that stay `review`, is in [docs/compatibility.md](docs/compatibility.md). Search-oriented notes on `tools/list` breaks live in [docs/breaking-changes.md](docs/breaking-changes.md).
+Each breaking schema finding can carry a witness. Certification is Ajv, not the checker's own walker.
 
-## GitHub Action
+### `check --against origin/main:mcp-tools.json`
 
-Server repositories can pin a committed baseline and fail a pull request when today's `tools/list` is no longer callable by yesterday's clients. Capture the baseline locally, commit it, and run `check` in CI. Do not rewrite the baseline from the workflow.
+A pull request can edit the working-tree lockfile and hide a break. `--against` loads the baseline from a git ref and never writes that file:
+
+```bash
+node dist/cli.js check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
+```
+
+`--against origin/main` uses the path of the baseline argument. The Action input `base-ref` forwards the same flag. See [docs/ci.md](docs/ci.md).
+
+### `--policy mcp-compat.policy.json`
+
+Waivers need `rule`, `owner`, `expires`, and `reason`. Optional `tool`, `path`, and `adr`. Wildcard `*` is rejected. An expired waiver becomes `WAIVER_EXPIRED` (`breaking`) so CI fails closed.
+
+```bash
+node dist/cli.js check mcp-tools.json --policy mcp-compat.policy.json -- node server.js
+```
+
+Schema: [schemas/policy.v1.schema.json](schemas/policy.v1.schema.json).
+
+### `ledger` and `explain`
+
+```bash
+node dist/cli.js ledger
+node dist/cli.js explain REQUIRED_ADDED
+```
+
+`ledger` prints `COMPLETENESS_LEDGER`: every JSON Schema keyword and MCP catalog field the engine knows, with status `proven` / `witnessed` / `review` / `annotation` / `excluded`. Current summary: proven 11, witnessed 37, review 18, annotation 10, excluded 12.
+
+### GitHub Action
+
+The Action runs the committed self-contained `dist/cli.js`. Consuming workflows do not run `npm ci`.
 
 ```yaml
 on: pull_request
+
+permissions:
+  contents: read
 
 jobs:
   mcp-compat:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.4.0
+        with:
+          fetch-depth: 0
+      - uses: MiracAkdag/mcp-compat@<commit-sha>
         with:
           baseline: mcp-tools.json
           command: node server.js
           fail-on: breaking
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          policy: mcp-compat.policy.json
+          sarif-file: mcp-compat.sarif
 ```
 
-Use `command` for a stdio server, or `url` for Streamable HTTP. Trigger the workflow with `pull_request`. See [docs/ci.md](docs/ci.md) for the committed-baseline recipe, fork pull requests, and why CI must not rewrite the baseline. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) into the server repo and delete the `if: false` guard. Pin `uses:` to `v0.4.0` or a commit SHA. The Action builds the checker from that tag.
+Pin `uses:` to a full commit SHA. Major tags can move. Sticky pull-request comments stay off unless `comment: true`; fork PRs never get a write comment. Trigger with `pull_request`, never `pull_request_target`. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) and delete the `if: false` guard.
+
+### Consumer drift
+
+The same `snapshot` / `check` loop works on a third-party server you consume, not only on a server you author. Capture the catalog the client used yesterday, commit it, then fail CI or a cron job when today's published server is no longer callable. Example cron recipe: [docs/ci.md](docs/ci.md).
 
 ## What this is not
 
@@ -86,57 +158,30 @@ Use `command` for a stdio server, or `url` for Streamable HTTP. Trigger the work
 - Not a YAML test runner that calls tools.
 - Not a replacement for MCP Inspector.
 
-Those jobs already have tools. This repository owns the compatibility question: can the old caller still call? Snapshot and check list tools. They do not invoke them.
+`behavior` is opt-in: dry-run by default, and it calls tools only with `--call` plus an explicit `--allow` list. `readOnlyHint` is not permission.
 
-## Source install
-
-Clone and run from source:
+## Commands
 
 ```bash
-git clone https://github.com/MiracAkdag/mcp-compat.git
-cd mcp-compat
-npm install
-npm run build
-node dist/cli.js compare examples/baseline.json examples/breaking.json
-node dist/cli.js compare examples/baseline.json examples/optional-add.json
-node dist/cli.js snapshot --out mcp-tools.json -- node path/to/server.js
-node dist/cli.js check mcp-tools.json -- node path/to/server.js
+node dist/cli.js compare baseline.json candidate.json
+node dist/cli.js snapshot --out baseline.json -- node server.js
+node dist/cli.js snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
+node dist/cli.js check baseline.json -- node server.js
+node dist/cli.js check baseline.json --http https://example.com/mcp
+node dist/cli.js update baseline.json -- node server.js
+node dist/cli.js host baseline.json candidate.json --host claude-code --server-key notes
+node dist/cli.js behavior --allow search_notes -- node server.js
+node dist/cli.js ledger
+node dist/cli.js explain TOOL_REMOVED
 ```
 
-The local binary is `dist/cli.js`. Public install-free commands use the GitHub package form above.
-
-Recorded fixture and three-commit output is in [docs/demo.md](docs/demo.md). Search pages: [MCP tool renamed](docs/mcp-tool-renamed.md), [required parameter added](docs/required-parameter-added.md), [Cursor MCP tool renamed](docs/cursor-mcp-tool-renamed.md). The pinned `tools/list` corpus is in [corpus/README.md](corpus/README.md) and [docs/corpus-report.md](docs/corpus-report.md).
-
-## Usage
-
-```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --fail-on review
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --markdown
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json --sarif
-
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out baseline.json -- npx -y some-mcp-server
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check baseline.json --fail-on review -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat check baseline.json --http https://example.com/mcp
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat update baseline.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat host baseline.json candidate.json --host claude-code --server-key notes
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat behavior --allow search_notes -- node server.js
-```
-
-Accepted catalog files:
-
-- `{ "tools": [ ... ] }`
-- a JSON-RPC `tools/list` response
-- a bare array of tools
-- a snapshot or lockfile written by `snapshot`
+Accepted catalog files: `{ "tools": [ ... ] }`, a JSON-RPC `tools/list` response, a bare tool array, or a lockfile written by `snapshot`.
 
 Exit codes: `0` pass, `1` findings at the fail level, `2` bad input or capture failure.
 
-Live capture speaks both protocol eras: `2026-07-28` per-request metadata, and the older `initialize` handshake. It drains `tools/list` pagination, including an empty-string cursor. On Windows it launches `npx` through `node` and `npx-cli.js`. Details are in [docs/live-capture.md](docs/live-capture.md).
+Live capture speaks `2026-07-28` per-request metadata and the older `initialize` handshake. It drains pagination, including an empty-string cursor. Details: [docs/live-capture.md](docs/live-capture.md).
 
-Rewrite a committed baseline only after a reviewed change, on a developer machine, with `update`. CI runs `check` and never writes the baseline. `snapshot --out` and `update` refuse to write when `CI` is set.
+Rewrite a committed baseline only after a reviewed change, on a developer machine, with `update`. CI runs `check` and never writes the baseline. `snapshot --out` and `update` refuse to write when `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `JENKINS_URL`, `BUILDKITE`, `GITLAB_CI`, or `CIRCLECI` is set to a truthy value.
 
 ## What it catches today
 
@@ -146,24 +191,20 @@ Rewrite a committed baseline only after a reviewed change, on a developer machin
 | Optional input became required | breaking |
 | Input type or enum narrowed | breaking |
 | Input bounds tightened | breaking |
-| `additionalProperties` closed | breaking |
+| `additionalProperties` closed, or open → schema | breaking |
+| `oneOf` overlap after a widened branch | breaking |
+| `execution.taskSupport` moved to `required` | breaking |
 | Required output field no longer guaranteed | breaking |
 | Tool or optional input added | compatible |
 | Input enum or bounds widened | compatible |
+| Output type, enum, or bounds tightened | compatible (stronger guarantee) |
 | Output type, enum, or bounds widened | review |
-| Description, title, or annotation changed | review |
-| `oneOf` branch required field added | breaking |
+| Description, title, annotation, or tool `_meta` changed | review |
 | Unproven `$ref` / unknown keyword changed | review |
 
-Same-document local `$ref` values that point at `#/$defs/Name` or `#/definitions/Name` are inlined, then the existing rules run. `oneOf` branches are compared pairwise when the branch counts match. Remote, recursive, or unresolvable refs stay `review`. Composition the checker cannot prove is `review`, never a silent pass.
+Same-document `$ref` values, including nested JSON Pointers, are inlined together with sibling keywords, then the directional rules run. `$dynamicRef` uses a static `$defs` / `$dynamicAnchor` fallback when that target is unique. Remote, recursive, or unresolvable refs stay `review`. Composition the checker cannot prove is `review`, never a silent pass.
 
 ## Library
-
-Install the GitHub package, then import:
-
-```bash
-npm install github:MiracAkdag/mcp-compat#v0.4.0
-```
 
 ```ts
 import { captureCatalog, compareTools, loadToolsFile } from "mcp-catalog-compat";
@@ -176,9 +217,13 @@ const live = await captureCatalog({
 const result = compareTools(loadToolsFile("baseline.json"), live.tools);
 ```
 
-`host` assembles the catalog a named client would present, then runs the same compare. `behavior` is opt-in: dry-run by default, and it calls tools only with `--call` plus an explicit `--allow` list. `readOnlyHint` is not permission. See [docs/host.md](docs/host.md) and [docs/behavior.md](docs/behavior.md).
+`host` assembles the catalog a named client would present, then runs the same compare. See [docs/host.md](docs/host.md) and [docs/behavior.md](docs/behavior.md).
+
+JSON Schemas for the lockfile, policy file, and JSON report live in [schemas/](schemas/). Security reports: [SECURITY.md](SECURITY.md). Contribution rules, including the witness process for false negatives: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 A local playground pastes two catalogs and runs the same engine: `npm run build && npm run playground`, then open `http://127.0.0.1:4173`.
+
+Recorded fixture output: [docs/demo.md](docs/demo.md). Finding ids: [docs/rules.md](docs/rules.md).
 
 ## License
 

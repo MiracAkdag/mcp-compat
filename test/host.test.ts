@@ -5,6 +5,7 @@ import {
   CURSOR_NAME_WARNING_BUDGET,
   VSCODE_NAME_BUDGET,
   assembleHostCatalog,
+  diffHostCatalogFindings,
   loadHostCatalogFile,
 } from "../src/host.js";
 import type { ToolDef } from "../src/types.js";
@@ -115,6 +116,38 @@ describe("assembleHostCatalog", () => {
     expect(result.tools).toEqual(input.tools);
     expect(result.tools[0]?.name).toBe("files.read");
     expect(result.findings).toEqual([]);
+  });
+
+  it("flags Draft-07 definitions without $ref as HOST_SANITIZER_UNPROVEN", () => {
+    const result = assembleHostCatalog({
+      host: "cursor",
+      serverKey: "schema",
+      tools: [
+        tool({
+          name: "query",
+          inputSchema: {
+            type: "object",
+            definitions: { Filter: { type: "string" } },
+          },
+        }),
+      ],
+    });
+    expect(result.findings).toContainEqual(
+      expect.objectContaining({
+        code: "HOST_SANITIZER_UNPROVEN",
+        severity: "review",
+        tool: "query",
+      }),
+    );
+  });
+
+  it("splits identical baseline and candidate host drops", () => {
+    const baseline = assembleHostCatalog(loadHostCatalogFile(fixture("claude-128-drop.json")));
+    const candidate = assembleHostCatalog(loadHostCatalogFile(fixture("claude-128-drop.json")));
+    const diff = diffHostCatalogFindings(baseline, candidate);
+    expect(diff.shared.some((finding) => finding.code === "HOST_TOOL_DROPPED")).toBe(true);
+    expect(diff.baselineOnly).toEqual([]);
+    expect(diff.candidateOnly).toEqual([]);
   });
 
   it("emits HOST_SANITIZER_UNPROVEN without rewriting $ref/$defs schemas", () => {

@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
+import { verifyLockfileHash } from "./lock.js";
 import type { ToolDef } from "./types.js";
+
+export const DEFAULT_CATALOG_MAX_BYTES = 20 * 1024 * 1024;
 
 export interface CatalogCacheFields {
   ttlMs?: number;
@@ -32,11 +35,19 @@ export interface LoadedCatalog {
   protocolVersion?: string;
   era?: "modern" | "legacy";
   serverInfo?: { name: string; version?: string };
+  capabilities?: Record<string, unknown>;
+  instructions?: string;
   pagination?: { pages: number; complete: boolean };
   cache?: CatalogCacheFields;
   launch?: LaunchProfileFields;
   auth?: AuthContextFields;
   hash?: string;
+  hashValid?: boolean;
+}
+
+export interface LoadCatalogOptions {
+  rejectSymlinks?: boolean;
+  maxBytes?: number;
 }
 
 export function loadToolsFromUnknown(value: unknown, source: string): ToolDef[] {
@@ -69,7 +80,25 @@ export function loadToolsFile(path: string): ToolDef[] {
   return loadCatalogFile(path).tools;
 }
 
-export function loadCatalogFile(path: string): LoadedCatalog {
+export function loadCatalogFile(path: string, options: LoadCatalogOptions = {}): LoadedCatalog {
+  const maxBytes = options.maxBytes ?? DEFAULT_CATALOG_MAX_BYTES;
+  let linkStat;
+  try {
+    linkStat = lstatSync(path);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new LoadError(`Cannot read ${path}: ${message}`);
+  }
+
+  if (options.rejectSymlinks && linkStat.isSymbolicLink()) {
+    throw new LoadError(`${path}: refusing to load a symlink.`);
+  }
+
+  const sizeStat = linkStat.isSymbolicLink() ? statSync(path) : linkStat;
+  if (sizeStat.size > maxBytes) {
+    throw new LoadError(`${path}: file exceeds the ${maxBytes}-byte catalog size limit.`);
+  }
+
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
@@ -89,6 +118,10 @@ export function loadCatalogFile(path: string): LoadedCatalog {
   return catalogFromUnknown(parsed, tools);
 }
 
+export function verifyLoadedHash(loaded: LoadedCatalog): { ok: boolean; expected?: string; actual: string } {
+  return verifyLockfileHash(loaded);
+}
+
 function catalogFromUnknown(value: unknown, tools: ToolDef[]): LoadedCatalog {
   const loaded: LoadedCatalog = { tools };
   if (!value || typeof value !== "object" || Array.isArray(value)) return loaded;
@@ -102,6 +135,11 @@ function catalogFromUnknown(value: unknown, tools: ToolDef[]): LoadedCatalog {
   const serverInfo = readServerInfo(record.serverInfo);
   if (serverInfo) loaded.serverInfo = serverInfo;
 
+  const capabilities = readCapabilities(record.capabilities);
+  if (capabilities) loaded.capabilities = capabilities;
+
+  if (typeof record.instructions === "string") loaded.instructions = record.instructions;
+
   const pagination = readPagination(record.pagination);
   if (pagination) loaded.pagination = pagination;
 
@@ -114,6 +152,10 @@ function catalogFromUnknown(value: unknown, tools: ToolDef[]): LoadedCatalog {
   const auth = readAuth(record.auth);
   if (auth) loaded.auth = auth;
 
+  if (loaded.hash !== undefined) {
+    loaded.hashValid = verifyLockfileHash(loaded).ok;
+  }
+
   return loaded;
 }
 
@@ -124,6 +166,11 @@ function readServerInfo(value: unknown): { name: string; version?: string } | un
   const info: { name: string; version?: string } = { name: record.name };
   if (typeof record.version === "string") info.version = record.version;
   return info;
+}
+
+function readCapabilities(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
 }
 
 function readPagination(value: unknown): { pages: number; complete: boolean } | undefined {

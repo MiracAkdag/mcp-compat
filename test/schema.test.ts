@@ -154,15 +154,14 @@ describe("compareSchema", () => {
     );
   });
 
-  it("keeps mismatched anyOf length as review", () => {
+  it("flags a dropped anyOf branch as breaking when a witness distinguishes the schemas", () => {
     const findings = compare(
       { anyOf: [{ type: "string" }, { type: "integer" }] },
       { anyOf: [{ type: "string" }] },
     );
     expect(findings).toContainEqual(
-      expect.objectContaining({ code: "COMPOSITION_CHANGED", severity: "review" }),
+      expect.objectContaining({ code: "SCHEMA_CONTRAVENTION", severity: "breaking", witnessCertified: true }),
     );
-    expect(findings.some((finding) => finding.message.includes("branch counts differ"))).toBe(true);
   });
 
   it("flags a required field added inside a oneOf branch as breaking", () => {
@@ -311,5 +310,172 @@ describe("compareSchema", () => {
     expect(findings).toContainEqual(
       expect.objectContaining({ code: "ENUM_WIDENED", severity: "review" }),
     );
+  });
+
+  it("flags patternProperties removal on a closed object as breaking", () => {
+    const findings = compare(
+      { type: "object", patternProperties: { "^[a-z]+$": { type: "string" } }, additionalProperties: false },
+      { type: "object", additionalProperties: false },
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({ code: "PATTERN_PROPERTIES_REMOVED", severity: "breaking" }),
+    );
+  });
+
+  it("flags patternProperties removal on a closed object that still has a named property", () => {
+    const findings = compare(
+      {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+        patternProperties: { "^[a-z]+$": { type: "string" } },
+        additionalProperties: false,
+      },
+      {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+    );
+    expect(findings).toContainEqual(
+      expect.objectContaining({ code: "PATTERN_PROPERTIES_REMOVED", severity: "breaking" }),
+    );
+  });
+
+  it("preserves earlier allOf property minLength and minimum constraints", () => {
+    expect(
+      compare(
+        { type: "object", properties: { name: { type: "string" } } },
+        {
+          allOf: [
+            { type: "object", properties: { name: { type: "string", minLength: 5 } } },
+            { type: "object", properties: { name: { type: "string" } } },
+          ],
+        },
+      ).some((finding) => finding.severity === "breaking"),
+    ).toBe(true);
+    expect(
+      compare(
+        { type: "object", properties: { n: { type: "integer" } } },
+        {
+          allOf: [
+            { type: "object", properties: { n: { type: "integer", minimum: 10 } } },
+            { type: "object", properties: { n: { type: "integer" } } },
+          ],
+        },
+      ).some((finding) => finding.severity === "breaking"),
+    ).toBe(true);
+  });
+
+  it("does not flag equivalent allOf flattening as breaking", () => {
+    const composed = { allOf: [{ type: "string" }, { minLength: 2 }] };
+    const flat = { type: "string", minLength: 2 };
+    expect(compare(composed, flat).filter((finding) => finding.severity === "breaking")).toEqual([]);
+    expect(compare(flat, composed).filter((finding) => finding.severity === "breaking")).toEqual([]);
+  });
+
+  it("does not flag equivalent allOf min/max intersection as breaking", () => {
+    const composed = { allOf: [{ type: "number", minimum: 0 }, { type: "number", maximum: 10 }] };
+    const flat = { type: "number", minimum: 0, maximum: 10 };
+    expect(compare(composed, flat).filter((finding) => finding.severity === "breaking")).toEqual([]);
+    expect(compare(flat, composed).filter((finding) => finding.severity === "breaking")).toEqual([]);
+  });
+
+  it("never emits a fake certified witness for $dynamicRef", () => {
+    const baseline = {
+      type: "object",
+      $defs: { Name: { type: "string", enum: ["plain", "markdown"] } },
+      properties: { format: { $dynamicRef: "#/$defs/Name" } },
+    };
+    const candidate = {
+      type: "object",
+      $defs: { Name: { type: "string", enum: ["plain"] } },
+      properties: { format: { $dynamicRef: "#/$defs/Name" } },
+    };
+    const findings = compare(baseline, candidate);
+    expect(findings.some((finding) => finding.witnessCertified === true)).toBe(false);
+    expect(findings.some((finding) => finding.severity === "breaking" || finding.severity === "review")).toBe(true);
+  });
+
+  it("treats mixed Draft-07 tuple and Draft 2020-12 prefixItems rewrites as equivalent", () => {
+    const draft07 = {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      type: "array",
+      items: [{ type: "string" }],
+      additionalItems: false,
+    };
+    const draft2020 = {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "array",
+      prefixItems: [{ type: "string" }],
+      items: false,
+    };
+    expect(compare(draft07, draft2020).filter((finding) => finding.severity === "breaking")).toEqual([]);
+    expect(compare(draft2020, draft07).filter((finding) => finding.severity === "breaking")).toEqual([]);
+  });
+
+  it("treats omitted minContains as 1", () => {
+    const omitted = { type: "array", items: { type: "string" }, contains: { const: "hit" } };
+    expect(
+      compare(omitted, { ...omitted, minContains: 1 }).filter((finding) => finding.severity === "breaking"),
+    ).toEqual([]);
+    expect(
+      compare(omitted, { ...omitted, minContains: 0 }).filter((finding) => finding.severity === "breaking"),
+    ).toEqual([]);
+    expect(compare(omitted, { ...omitted, minContains: 2 }).some((finding) => finding.severity === "breaking")).toBe(
+      true,
+    );
+  });
+
+  it("treats integer exclusiveMinimum: 1 as equivalent to exclusiveMinimum: 1 plus minimum: 2", () => {
+    expect(
+      compare(
+        { type: "integer", exclusiveMinimum: 1 },
+        { type: "integer", exclusiveMinimum: 1, minimum: 2 },
+      ).filter((finding) => finding.severity === "breaking"),
+    ).toEqual([]);
+  });
+
+  it("treats number plus multipleOf: 1 exclusiveMinimum: 1 as already implying minimum: 2", () => {
+    expect(
+      compare(
+        { type: "number", exclusiveMinimum: 1, multipleOf: 1 },
+        { type: "number", exclusiveMinimum: 1, multipleOf: 1, minimum: 2 },
+      ).filter((finding) => finding.severity === "breaking"),
+    ).toEqual([]);
+  });
+
+  it("does not flag TYPE_ADDED when const or enum values already have that type", () => {
+    expect(compare({ const: 1 }, { type: "integer" }).filter((finding) => finding.severity === "breaking")).toEqual([]);
+    expect(
+      compare({ enum: [1, 2] }, { type: "integer" }).filter((finding) => finding.severity === "breaking"),
+    ).toEqual([]);
+    expect(compare({ const: 1 }, { type: "string" }).some((finding) => finding.severity === "breaking")).toBe(true);
+  });
+
+  it("does not flag uniqueItems on an unsatisfiable integer array that contains a string", () => {
+    const baseline = {
+      type: "array",
+      items: { type: "integer" },
+      minItems: 1,
+      contains: { type: "string" },
+    };
+    expect(
+      compare(baseline, { ...baseline, uniqueItems: true }).filter((finding) => finding.severity === "breaking"),
+    ).toEqual([]);
+  });
+
+  it("does not treat an output oneOf or anyOf branch drop as breaking", () => {
+    expect(
+      compare({ oneOf: [{ type: "string" }, { type: "integer" }] }, { oneOf: [{ type: "string" }] }, "output").filter(
+        (finding) => finding.severity === "breaking",
+      ),
+    ).toEqual([]);
+    expect(
+      compare({ anyOf: [{ type: "string" }, { type: "integer" }] }, { anyOf: [{ type: "string" }] }, "output").filter(
+        (finding) => finding.severity === "breaking",
+      ),
+    ).toEqual([]);
   });
 });

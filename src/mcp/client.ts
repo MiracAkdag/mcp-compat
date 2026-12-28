@@ -1,4 +1,4 @@
-import { stableStringify } from "../canonical.js";
+import { compareCodeUnits, stableStringify } from "../canonical.js";
 import { LoadError, loadToolsFromUnknown } from "../load.js";
 import type { ToolDef } from "../types.js";
 import { CaptureError } from "./errors.js";
@@ -31,6 +31,7 @@ import {
   pickSupportedVersion,
   readServerInfo,
 } from "./protocol.js";
+import { redactArgv } from "./spawn.js";
 import { StdioTransport, type StdioTarget } from "./stdio.js";
 
 const MAX_PAGES = 256;
@@ -61,6 +62,8 @@ export interface CapturedCatalog {
   protocolVersion: string;
   era: "modern" | "legacy";
   serverInfo?: { name: string; version?: string };
+  capabilities?: Record<string, unknown>;
+  instructions?: string;
   pagination: { pages: number; complete: true };
   cache?: CatalogCache;
   launch?: LaunchProfile;
@@ -78,6 +81,8 @@ interface SessionInfo {
   protocolVersion: string;
   era: "modern" | "legacy";
   serverInfo?: { name: string; version?: string };
+  capabilities?: Record<string, unknown>;
+  instructions?: string;
 }
 
 export async function captureStdio(target: StdioTarget, options: CaptureOptions = {}): Promise<CapturedCatalog> {
@@ -125,30 +130,43 @@ async function openStdioSession(
   ids: { n: number },
   timeoutMs: number,
 ): Promise<SessionInfo> {
-  const discover = await transport.request(
-    modernRequest(ids, "server/discover", {}, MODERN_PROTOCOL_VERSION),
-    timeoutMs,
-  );
+  const started = Date.now();
+  const discoverTimeoutMs = Math.max(1, Math.floor(timeoutMs / 2));
+  let discover: JsonRpcMessage;
+  try {
+    discover = await transport.request(
+      modernRequest(ids, "server/discover", {}, MODERN_PROTOCOL_VERSION),
+      discoverTimeoutMs,
+    );
+  } catch (error) {
+    if (isTimeoutError(error)) {
+      return initializeStdio(transport, ids, remainingTimeout(started, timeoutMs), LEGACY_PROTOCOL_VERSION);
+    }
+    throw error;
+  }
 
-  if (!isFailure(discover)) {
+  if (isValidDiscoverResult(discover)) {
     return modernSessionFromDiscover(discover);
   }
-  if (MODERN_ERROR_CODES.has(discover.error.code)) {
+  if (isFailure(discover) && MODERN_ERROR_CODES.has(discover.error.code)) {
     const version = retryVersion(discover);
     if (version === MODERN_PROTOCOL_VERSION) {
       throw new CaptureError(`Server rejected protocol ${MODERN_PROTOCOL_VERSION}.`);
     }
     if (isModernProtocol(version)) {
-      const retry = await transport.request(modernRequest(ids, "server/discover", {}, version), timeoutMs);
-      if (isFailure(retry)) {
+      const retry = await transport.request(
+        modernRequest(ids, "server/discover", {}, version),
+        remainingTimeout(started, timeoutMs),
+      );
+      if (isFailure(retry) || !isValidDiscoverResult(retry)) {
         throw rpcError("server/discover", retry);
       }
       return modernSessionFromDiscover(retry, version);
     }
-    return initializeStdio(transport, ids, timeoutMs, version);
+    return initializeStdio(transport, ids, remainingTimeout(started, timeoutMs), version);
   }
 
-  return initializeStdio(transport, ids, timeoutMs, LEGACY_PROTOCOL_VERSION);
+  return initializeStdio(transport, ids, remainingTimeout(started, timeoutMs), LEGACY_PROTOCOL_VERSION);
 }
 
 async function initializeStdio(
@@ -157,7 +175,7 @@ async function initializeStdio(
   timeoutMs: number,
   requested: string,
 ): Promise<SessionInfo> {
-  const response = await transport.request(legacyInitialize(ids, requested), timeoutMs);
+  const response = await transport.request(legacyInitialize(ids, requested), Math.max(1, timeoutMs));
   if (isFailure(response)) throw rpcError("initialize", response);
   const session = legacySessionFromInitialize(response, requested);
   transport.notify({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -172,7 +190,7 @@ async function openHttpSession(
   const probe = modernRequest(ids, "server/discover", {}, MODERN_PROTOCOL_VERSION);
   const exchange = await postHttp(target, probe, modernHeaders(MODERN_PROTOCOL_VERSION, probe.method), timeoutMs);
 
-  if (exchange.message && !isFailure(exchange.message) && exchange.status >= 200 && exchange.status < 300) {
+  if (exchange.message && isValidDiscoverResult(exchange.message) && exchange.status >= 200 && exchange.status < 300) {
     return { session: modernSessionFromDiscover(exchange.message) };
   }
 
@@ -181,7 +199,7 @@ async function openHttpSession(
     if (isModernProtocol(version)) {
       const retry = modernRequest(ids, "server/discover", {}, version);
       const retried = await postHttp(target, retry, modernHeaders(version, retry.method), timeoutMs);
-      if (!retried.message || isFailure(retried.message)) {
+      if (!retried.message || isFailure(retried.message) || !isValidDiscoverResult(retried.message)) {
         throw new CaptureError(`Modern MCP server at ${redactUrl(target.url)} rejected discovery.`);
       }
       return { session: modernSessionFromDiscover(retried.message, version) };
@@ -189,7 +207,10 @@ async function openHttpSession(
     return initializeHttp(target, ids, timeoutMs, version);
   }
 
-  if (shouldFallbackToLegacy(exchange)) {
+  if (
+    shouldFallbackToLegacy(exchange) ||
+    (exchange.message && !isFailure(exchange.message) && !isValidDiscoverResult(exchange.message))
+  ) {
     return initializeHttp(target, ids, timeoutMs, LEGACY_PROTOCOL_VERSION);
   }
 
@@ -261,6 +282,9 @@ async function listAllTools(
     if (!isSuccess(response) || !isRecord(response.result) || !Array.isArray(response.result.tools)) {
       throw new CaptureError("tools/list did not return a tools array.");
     }
+    if (session.era === "modern" && response.result.resultType === "input_required") {
+      throw new CaptureError("tools/list returned resultType input_required and cannot be captured unattended.");
+    }
 
     try {
       tools.push(...loadToolsFromUnknown({ tools: response.result.tools }, "tools/list"));
@@ -293,7 +317,7 @@ async function listAllTools(
   }
 
   const listed: ListedTools = {
-    tools: tools.sort((a, b) => a.name.localeCompare(b.name)),
+    tools: tools.sort((a, b) => compareCodeUnits(a.name, b.name)),
     pagination: { pages, complete: true },
   };
   if (cache) listed.cache = cache;
@@ -308,6 +332,8 @@ function toCapturedCatalog(session: SessionInfo, listed: ListedTools): CapturedC
     tools: listed.tools,
   };
   if (session.serverInfo) catalog.serverInfo = session.serverInfo;
+  if (session.capabilities) catalog.capabilities = session.capabilities;
+  if (session.instructions) catalog.instructions = session.instructions;
   if (listed.cache) catalog.cache = listed.cache;
   return catalog;
 }
@@ -322,11 +348,11 @@ function attachCaptureContext(
     const launch: LaunchProfile = {
       transport: "stdio",
       command: target.stdio.command,
-      args: [...target.stdio.args],
+      args: redactArgv([...target.stdio.args]),
     };
     if (target.stdio.cwd) launch.cwd = target.stdio.cwd;
     catalog.launch = launch;
-    const envNames = Object.keys(target.stdio.env ?? {}).sort();
+    const envNames = Object.keys(target.stdio.env ?? {}).sort(compareCodeUnits);
     if (envNames.length > 0) catalog.auth = { envNames };
     return catalog;
   }
@@ -337,7 +363,7 @@ function attachCaptureContext(
   };
   const headerNames = Object.keys(target.http.headers ?? {})
     .map((name) => name.toLowerCase())
-    .sort();
+    .sort(compareCodeUnits);
   if (headerNames.length > 0) catalog.auth = { headerNames };
   return catalog;
 }
@@ -375,6 +401,13 @@ async function httpCall(
   return exchange.message;
 }
 
+export function isValidDiscoverResult(message: JsonRpcMessage): boolean {
+  if (!isSuccess(message) || !isRecord(message.result)) return false;
+  const versions = message.result.supportedVersions;
+  if (!Array.isArray(versions) || versions.length === 0) return false;
+  return versions.every((item) => typeof item === "string" && item.length > 0);
+}
+
 function modernSessionFromDiscover(message: JsonRpcMessage, requested = MODERN_PROTOCOL_VERSION): SessionInfo {
   if (!isSuccess(message) || !isRecord(message.result)) {
     throw new CaptureError("server/discover did not return a result.");
@@ -392,6 +425,10 @@ function modernSessionFromDiscover(message: JsonRpcMessage, requested = MODERN_P
   };
   const serverInfo = readServerInfo(message.result._meta) ?? readServerInfo(message.result.serverInfo);
   if (serverInfo) session.serverInfo = serverInfo;
+  const capabilities = readCapabilities(message.result.capabilities);
+  if (capabilities) session.capabilities = capabilities;
+  const instructions = readInstructions(message.result.instructions);
+  if (instructions) session.instructions = instructions;
   return session;
 }
 
@@ -407,7 +444,20 @@ function legacySessionFromInitialize(message: JsonRpcMessage, requested: string)
   const session: SessionInfo = { protocolVersion, era: "legacy" };
   const serverInfo = readServerInfo(message.result.serverInfo);
   if (serverInfo) session.serverInfo = serverInfo;
+  const capabilities = readCapabilities(message.result.capabilities);
+  if (capabilities) session.capabilities = capabilities;
+  const instructions = readInstructions(message.result.instructions);
+  if (instructions) session.instructions = instructions;
   return session;
+}
+
+function readCapabilities(value: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(value)) return undefined;
+  return value;
+}
+
+function readInstructions(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
 }
 
 function modernRequest(
@@ -483,4 +533,12 @@ function withStderr(error: unknown, stderrTail: string | undefined): CaptureErro
   }
   const message = error instanceof Error ? error.message : String(error);
   return new CaptureError(message, stderrTail);
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof CaptureError && /Timed out waiting for /.test(error.message);
+}
+
+function remainingTimeout(started: number, timeoutMs: number): number {
+  return Math.max(1, timeoutMs - (Date.now() - started));
 }

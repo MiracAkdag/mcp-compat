@@ -1,5 +1,25 @@
 import { sortKeys } from "../canonical.js";
-import type { Finding, Schema, Severity } from "../types.js";
+import { certifyWitness, isValidAgainst, validatorsAvailable } from "./certify.js";
+import {
+  detectDialect,
+  effectiveMaximum,
+  effectiveMinimum,
+  schemaAcceptsArrays,
+  schemaAcceptsObjects,
+  tupleView,
+} from "./dialect.js";
+import { LEDGERED_SCHEMA_KEYWORDS } from "./ledger.js";
+import {
+  extraPropertyWitness,
+  findOutputViolatedWitness,
+  generateCandidatesFromSchema,
+  generateCounterexample,
+  generateMinimalValid,
+  liftWitness,
+  synthesizePatternKey,
+} from "./witness.js";
+import type { Finding, Schema, SchemaDialect, Severity } from "../types.js";
+import type { OutputCertifyMode } from "./certify.js";
 
 type Direction = "input" | "output";
 
@@ -7,6 +27,15 @@ interface Ctx {
   direction: Direction;
   tool: string;
   findings: Finding[];
+  dialect: SchemaDialect;
+  baselineDialect: SchemaDialect;
+  candidateDialect: SchemaDialect;
+  rawBaseline: Schema;
+  rawCandidate: Schema;
+  baselineRoot: Schema;
+  candidateRoot: Schema;
+  rootPath: string;
+  depth: number;
 }
 
 interface RefIssue {
@@ -19,6 +48,8 @@ interface PreparedSchema {
   issues: RefIssue[];
 }
 
+const MAX_DEPTH = 64;
+
 const ANNOTATIONS = new Set([
   "title",
   "description",
@@ -27,6 +58,8 @@ const ANNOTATIONS = new Set([
   "$comment",
   "$schema",
   "$id",
+  "$anchor",
+  "$dynamicAnchor",
   "deprecated",
   "readOnly",
   "writeOnly",
@@ -54,8 +87,6 @@ const KNOWN_STRING_FORMATS = new Set([
   "regex",
 ]);
 
-const LOCAL_DEF_REF = /^#\/(\$defs|definitions)\/([^/]+)$/;
-
 export function compareSchema(
   baseline: Schema | undefined,
   candidate: Schema | undefined,
@@ -64,14 +95,42 @@ export function compareSchema(
   path: string,
   findings: Finding[],
 ): void {
-  const ctx: Ctx = { direction, tool, findings };
-  const oldRoot = normalize(baseline);
-  const newRoot = normalize(candidate);
-  const oldPrepared = prepareSchema(oldRoot, path);
-  const newPrepared = prepareSchema(newRoot, path);
+  const start = findings.length;
+  const rawBaseline = normalize(baseline);
+  const rawCandidate = normalize(candidate);
+  const baselineDialect = detectDialect(rawBaseline);
+  const candidateDialect = detectDialect(rawCandidate);
+  const dialect = pickDialect(rawBaseline, rawCandidate);
+  const ctx: Ctx = {
+    direction,
+    tool,
+    findings,
+    dialect,
+    baselineDialect,
+    candidateDialect,
+    rawBaseline,
+    rawCandidate,
+    baselineRoot: rawBaseline,
+    candidateRoot: rawCandidate,
+    rootPath: path,
+    depth: 0,
+  };
 
-  reportUnprovenRefs(oldRoot, newRoot, oldPrepared, newPrepared, path, ctx);
-  walk(oldPrepared.schema, newPrepared.schema, path, ctx);
+  if (!isUsableSchema(ctx.baselineRoot) || !isUsableSchema(ctx.candidateRoot)) {
+    push(ctx, "review", "INVALID_SCHEMA", path, "A schema is not a boolean or object, so compatibility is not proven.");
+    annotateFindings(findings, start, ctx);
+    return;
+  }
+
+  const oldPrepared = prepareSchema(ctx.baselineRoot, path);
+  const newPrepared = prepareSchema(ctx.candidateRoot, path);
+  ctx.baselineRoot = flattenSchema(oldPrepared.schema);
+  ctx.candidateRoot = flattenSchema(newPrepared.schema);
+
+  reportUnprovenRefs(normalize(baseline), normalize(candidate), oldPrepared, newPrepared, path, ctx);
+  walk(ctx.baselineRoot, ctx.candidateRoot, path, ctx);
+  proveContainment(ctx);
+  annotateFindings(findings, start, ctx);
 }
 
 function normalize(schema: Schema | undefined): Schema {
@@ -79,7 +138,33 @@ function normalize(schema: Schema | undefined): Schema {
   return schema;
 }
 
+function pickDialect(baseline: Schema | undefined, candidate: Schema | undefined): SchemaDialect {
+  const left = detectDialect(baseline);
+  const right = detectDialect(candidate);
+  if (left === right) return left;
+  if (left === "unknown") return right;
+  if (right === "unknown") return left;
+  return left;
+}
+
 function walk(baseline: Schema, candidate: Schema, path: string, ctx: Ctx): void {
+  if (ctx.depth > MAX_DEPTH) {
+    push(ctx, "review", "SCHEMA_DEPTH_LIMIT", path, "Schema nesting exceeded the depth limit, so compatibility is not proven.");
+    return;
+  }
+  ctx.depth += 1;
+  try {
+    walkInner(baseline, candidate, path, ctx);
+  } finally {
+    ctx.depth -= 1;
+  }
+}
+
+function walkInner(baseline: Schema, candidate: Schema, path: string, ctx: Ctx): void {
+  if (!isUsableSchema(baseline) || !isUsableSchema(candidate)) {
+    push(ctx, "review", "INVALID_SCHEMA", path, "A nested schema is not a boolean or object, so compatibility is not proven.");
+    return;
+  }
   if (baseline === true && candidate === true) return;
   if (baseline === false && candidate === false) return;
 
@@ -101,7 +186,7 @@ function walk(baseline: Schema, candidate: Schema, path: string, ctx: Ctx): void
     if (baseline === true && candidate !== true) {
       push(
         ctx,
-        "breaking",
+        narrowingSeverity(ctx),
         "SCHEMA_NARROWED_FROM_TRUE",
         path,
         "The baseline accepted every value; the candidate adds constraints.",
@@ -118,18 +203,20 @@ function walk(baseline: Schema, candidate: Schema, path: string, ctx: Ctx): void
     return;
   }
 
-  const oldSchema = baseline as Record<string, unknown>;
-  const newSchema = candidate as Record<string, unknown>;
+  const oldSchema = flattenSchema(baseline) as Record<string, unknown>;
+  const newSchema = flattenSchema(candidate) as Record<string, unknown>;
+  if (sameJson(normalizeConstEnum(oldSchema), normalizeConstEnum(newSchema))) return;
 
   compareType(oldSchema, newSchema, path, ctx);
-  compareEnum(oldSchema, newSchema, path, ctx);
-  compareConst(oldSchema, newSchema, path, ctx);
+  compareEnumAndConst(oldSchema, newSchema, path, ctx);
   compareNumberBounds(oldSchema, newSchema, path, ctx);
+  compareMultipleOf(oldSchema, newSchema, path, ctx);
   compareStringBounds(oldSchema, newSchema, path, ctx);
   compareFormat(oldSchema, newSchema, path, ctx);
   compareArray(oldSchema, newSchema, path, ctx);
   compareObject(oldSchema, newSchema, path, ctx);
   compareComposition(oldSchema, newSchema, path, ctx);
+  compareConditionals(oldSchema, newSchema, path, ctx);
   compareMcpHeader(oldSchema, newSchema, path, ctx);
   compareUnknownKeywords(oldSchema, newSchema, path, ctx);
 }
@@ -144,7 +231,8 @@ function compareType(
   const newTypes = typeSet(candidate.type);
   if (!oldTypes && !newTypes) return;
   if (!oldTypes && newTypes) {
-    push(ctx, "breaking", "TYPE_ADDED", path, `Candidate now requires type ${formatTypes(newTypes)}.`);
+    if (valuesAlreadyMatchTypes(baseline, newTypes)) return;
+    push(ctx, narrowingSeverity(ctx), "TYPE_ADDED", path, `Candidate now requires type ${formatTypes(newTypes)}.`);
     return;
   }
   if (oldTypes && !newTypes) {
@@ -160,61 +248,88 @@ function compareType(
   if (!oldTypes || !newTypes) return;
 
   const missing = [...oldTypes].filter((type) => !covers(newTypes, type));
-  if (missing.length > 0) {
-    push(
-      ctx,
-      "breaking",
-      "TYPE_NARROWED",
-      path,
-      `Candidate no longer accepts ${formatTypes(new Set(missing))}.`,
-    );
+  const added = [...newTypes].filter((type) => !covers(oldTypes, type));
+
+  if (ctx.direction === "output") {
+    if (added.length > 0 && missing.length > 0) {
+      push(
+        ctx,
+        "breaking",
+        "TYPE_NARROWED",
+        path,
+        `Candidate output type ${formatTypes(newTypes)} is not consumable as ${formatTypes(oldTypes)}.`,
+      );
+      return;
+    }
+    if (added.length > 0) {
+      push(ctx, "review", "TYPE_WIDENED", path, `Candidate also produces ${formatTypes(new Set(added))}.`);
+      return;
+    }
+    if (missing.length > 0) {
+      push(
+        ctx,
+        "compatible",
+        "TYPE_NARROWED",
+        path,
+        `Candidate output type is a stronger guarantee: ${formatTypes(newTypes)}.`,
+      );
+    }
+    return;
   }
 
-  const added = [...newTypes].filter((type) => !covers(oldTypes, type));
+  if (missing.length > 0) {
+    push(ctx, "breaking", "TYPE_NARROWED", path, `Candidate no longer accepts ${formatTypes(new Set(missing))}.`);
+  }
   if (added.length > 0 && missing.length === 0) {
-    push(
-      ctx,
-      ctx.direction === "input" ? "compatible" : "review",
-      "TYPE_WIDENED",
-      path,
-      `Candidate also accepts ${formatTypes(new Set(added))}.`,
-    );
+    push(ctx, "compatible", "TYPE_WIDENED", path, `Candidate also accepts ${formatTypes(new Set(added))}.`);
   }
 }
 
-function compareEnum(
+function compareEnumAndConst(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
   path: string,
   ctx: Ctx,
 ): void {
-  const oldEnum = asArray(baseline.enum);
-  const newEnum = asArray(candidate.enum);
-  if (!oldEnum && !newEnum) return;
+  const oldValues = valueSet(baseline);
+  const newValues = valueSet(candidate);
+  if (!oldValues && !newValues) return;
 
-  if (!oldEnum && newEnum) {
-    push(ctx, "breaking", "ENUM_ADDED", path, "Candidate now restricts values to an enum.");
+  if (!oldValues && newValues) {
+    const code = "const" in candidate && !("enum" in candidate) ? "CONST_ADDED" : "ENUM_ADDED";
+    push(ctx, narrowingSeverity(ctx), code, path, "Candidate now restricts values to a finite set.");
     return;
   }
-  if (oldEnum && !newEnum) {
+  if (oldValues && !newValues) {
+    const code = "const" in baseline && !("enum" in baseline) ? "CONST_REMOVED" : "ENUM_REMOVED";
     push(
       ctx,
       ctx.direction === "input" ? "compatible" : "review",
-      "ENUM_REMOVED",
+      code,
       path,
-      "Candidate no longer restricts values to the previous enum.",
+      "Candidate no longer restricts values to the previous finite set.",
     );
     return;
   }
-  if (!oldEnum || !newEnum) return;
+  if (!oldValues || !newValues) return;
 
-  const removed = oldEnum.filter((value) => !newEnum.some((item) => sameJson(item, value)));
-  const added = newEnum.filter((value) => !oldEnum.some((item) => sameJson(item, value)));
+  const removed = oldValues.filter((value) => !newValues.some((item) => sameJson(item, value)));
+  const added = newValues.filter((value) => !oldValues.some((item) => sameJson(item, value)));
 
-  if (removed.length > 0) {
+  if (removed.length > 0 && added.length > 0) {
     push(
       ctx,
       "breaking",
+      "const" in baseline || "const" in candidate ? "CONST_CHANGED" : "ENUM_NARROWED",
+      path,
+      `Finite value set changed; rejected previously accepted values: ${removed.map(shortJson).join(", ")}.`,
+    );
+    return;
+  }
+  if (removed.length > 0) {
+    push(
+      ctx,
+      narrowingSeverity(ctx),
       "ENUM_NARROWED",
       path,
       `Candidate rejects previously accepted values: ${removed.map(shortJson).join(", ")}.`,
@@ -231,79 +346,64 @@ function compareEnum(
   }
 }
 
-function compareConst(
-  baseline: Record<string, unknown>,
-  candidate: Record<string, unknown>,
-  path: string,
-  ctx: Ctx,
-): void {
-  const hasOld = "const" in baseline;
-  const hasNew = "const" in candidate;
-  if (!hasOld && !hasNew) return;
-  if (!hasOld && hasNew) {
-    push(ctx, "breaking", "CONST_ADDED", path, `Candidate now requires const ${shortJson(candidate.const)}.`);
-    return;
-  }
-  if (hasOld && !hasNew) {
-    push(
-      ctx,
-      ctx.direction === "input" ? "compatible" : "review",
-      "CONST_REMOVED",
-      path,
-      "Candidate no longer requires the previous const value.",
-    );
-    return;
-  }
-  if (!sameJson(baseline.const, candidate.const)) {
-    push(
-      ctx,
-      "breaking",
-      "CONST_CHANGED",
-      path,
-      `Const changed from ${shortJson(baseline.const)} to ${shortJson(candidate.const)}.`,
-    );
-  }
-}
-
 function compareNumberBounds(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
   path: string,
   ctx: Ctx,
 ): void {
-  compareMin(baseline, candidate, path, ctx, "minimum", "exclusiveMinimum");
-  compareMax(baseline, candidate, path, ctx, "maximum", "exclusiveMaximum");
+  compareBoundSide(baseline, candidate, path, ctx, "min");
+  compareBoundSide(baseline, candidate, path, ctx, "max");
 }
 
-function compareMin(
+function compareBoundSide(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
   path: string,
   ctx: Ctx,
-  minKey: string,
-  exclusiveKey: string,
+  kind: "min" | "max",
 ): void {
-  const oldBound = numericBound(baseline, minKey, exclusiveKey, "min");
-  const newBound = numericBound(candidate, minKey, exclusiveKey, "min");
+  const oldBound = integerAwareBound(baseline, ctx.baselineDialect, kind);
+  const newBound = integerAwareBound(candidate, ctx.candidateDialect, kind);
   if (oldBound === undefined && newBound === undefined) return;
   if (oldBound === undefined && newBound !== undefined) {
-    push(ctx, "breaking", "MINIMUM_ADDED", path, `Candidate adds a lower bound of ${newBound.label}.`);
+    push(
+      ctx,
+      narrowingSeverity(ctx),
+      kind === "min" ? "MINIMUM_ADDED" : "MAXIMUM_ADDED",
+      path,
+      `Candidate adds a ${kind === "min" ? "lower" : "upper"} bound of ${newBound.label}.`,
+    );
     return;
   }
   if (oldBound !== undefined && newBound === undefined) {
     push(
       ctx,
       ctx.direction === "input" ? "compatible" : "review",
-      "MINIMUM_REMOVED",
+      kind === "min" ? "MINIMUM_REMOVED" : "MAXIMUM_REMOVED",
       path,
-      "Candidate removes the previous lower bound.",
+      `Candidate removes the previous ${kind === "min" ? "lower" : "upper"} bound.`,
     );
     return;
   }
   if (!oldBound || !newBound) return;
-  if (newBound.value > oldBound.value || (newBound.value === oldBound.value && newBound.exclusive && !oldBound.exclusive)) {
-    push(ctx, "breaking", "MINIMUM_RAISED", path, `Lower bound moved from ${oldBound.label} to ${newBound.label}.`);
-  } else if (newBound.value < oldBound.value || (newBound.value === oldBound.value && !newBound.exclusive && oldBound.exclusive)) {
+
+  const raisedMin =
+    kind === "min" &&
+    (newBound.value > oldBound.value || (newBound.value === oldBound.value && !newBound.inclusive && oldBound.inclusive));
+  const loweredMin =
+    kind === "min" &&
+    (newBound.value < oldBound.value || (newBound.value === oldBound.value && newBound.inclusive && !oldBound.inclusive));
+  const loweredMax =
+    kind === "max" &&
+    (newBound.value < oldBound.value || (newBound.value === oldBound.value && !newBound.inclusive && oldBound.inclusive));
+  const raisedMax =
+    kind === "max" &&
+    (newBound.value > oldBound.value || (newBound.value === oldBound.value && newBound.inclusive && !oldBound.inclusive));
+
+  if (raisedMin) {
+    push(ctx, narrowingSeverity(ctx), "MINIMUM_RAISED", path, `Lower bound moved from ${oldBound.label} to ${newBound.label}.`);
+  } else if (loweredMin) {
     push(
       ctx,
       ctx.direction === "input" ? "compatible" : "review",
@@ -311,38 +411,9 @@ function compareMin(
       path,
       `Lower bound moved from ${oldBound.label} to ${newBound.label}.`,
     );
-  }
-}
-
-function compareMax(
-  baseline: Record<string, unknown>,
-  candidate: Record<string, unknown>,
-  path: string,
-  ctx: Ctx,
-  maxKey: string,
-  exclusiveKey: string,
-): void {
-  const oldBound = numericBound(baseline, maxKey, exclusiveKey, "max");
-  const newBound = numericBound(candidate, maxKey, exclusiveKey, "max");
-  if (oldBound === undefined && newBound === undefined) return;
-  if (oldBound === undefined && newBound !== undefined) {
-    push(ctx, "breaking", "MAXIMUM_ADDED", path, `Candidate adds an upper bound of ${newBound.label}.`);
-    return;
-  }
-  if (oldBound !== undefined && newBound === undefined) {
-    push(
-      ctx,
-      ctx.direction === "input" ? "compatible" : "review",
-      "MAXIMUM_REMOVED",
-      path,
-      "Candidate removes the previous upper bound.",
-    );
-    return;
-  }
-  if (!oldBound || !newBound) return;
-  if (newBound.value < oldBound.value || (newBound.value === oldBound.value && newBound.exclusive && !oldBound.exclusive)) {
-    push(ctx, "breaking", "MAXIMUM_LOWERED", path, `Upper bound moved from ${oldBound.label} to ${newBound.label}.`);
-  } else if (newBound.value > oldBound.value || (newBound.value === oldBound.value && !newBound.exclusive && oldBound.exclusive)) {
+  } else if (loweredMax) {
+    push(ctx, narrowingSeverity(ctx), "MAXIMUM_LOWERED", path, `Upper bound moved from ${oldBound.label} to ${newBound.label}.`);
+  } else if (raisedMax) {
     push(
       ctx,
       ctx.direction === "input" ? "compatible" : "review",
@@ -351,6 +422,43 @@ function compareMax(
       `Upper bound moved from ${oldBound.label} to ${newBound.label}.`,
     );
   }
+}
+
+function compareMultipleOf(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldValue = typeof baseline.multipleOf === "number" ? baseline.multipleOf : undefined;
+  const newValue = typeof candidate.multipleOf === "number" ? candidate.multipleOf : undefined;
+  if (oldValue === undefined && newValue === undefined) return;
+  if (oldValue === undefined && newValue !== undefined) {
+    push(ctx, narrowingSeverity(ctx), "MULTIPLE_OF_ADDED", path, `Candidate adds multipleOf: ${newValue}.`);
+    return;
+  }
+  if (oldValue !== undefined && newValue === undefined) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "compatible" : "review",
+      "MULTIPLE_OF_REMOVED",
+      path,
+      "Candidate removes multipleOf.",
+    );
+    return;
+  }
+  if (oldValue === undefined || newValue === undefined || oldValue === newValue) return;
+  if (oldValue % newValue === 0) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "compatible" : "review",
+      "MULTIPLE_OF_WIDENED",
+      path,
+      `multipleOf moved from ${oldValue} to ${newValue}.`,
+    );
+    return;
+  }
+  push(ctx, narrowingSeverity(ctx), "MULTIPLE_OF_NARROWED", path, `multipleOf moved from ${oldValue} to ${newValue}.`);
 }
 
 function compareStringBounds(
@@ -363,11 +471,15 @@ function compareStringBounds(
   compareLen(baseline, candidate, path, ctx, "maxLength", "max");
   compareLen(baseline, candidate, path, ctx, "minItems", "min");
   compareLen(baseline, candidate, path, ctx, "maxItems", "max");
+  compareLen(baseline, candidate, path, ctx, "minProperties", "min");
+  compareLen(baseline, candidate, path, ctx, "maxProperties", "max");
+  compareMinContains(baseline, candidate, path, ctx);
+  compareLen(baseline, candidate, path, ctx, "maxContains", "max");
 
   const oldPattern = typeof baseline.pattern === "string" ? baseline.pattern : undefined;
   const newPattern = typeof candidate.pattern === "string" ? candidate.pattern : undefined;
   if (oldPattern === undefined && newPattern !== undefined) {
-    push(ctx, "breaking", "PATTERN_ADDED", path, `Candidate adds pattern ${newPattern}.`);
+    push(ctx, narrowingSeverity(ctx), "PATTERN_ADDED", path, `Candidate adds pattern ${newPattern}.`);
   } else if (oldPattern !== undefined && newPattern === undefined) {
     push(
       ctx,
@@ -385,6 +497,74 @@ function compareStringBounds(
       "Pattern changed. Proving one regular language contains the other is out of scope, so this needs review.",
     );
   }
+
+  compareUniqueItems(baseline, candidate, path, ctx);
+}
+
+function effectiveMinContains(schema: Record<string, unknown>): number | undefined {
+  if (!("contains" in schema) && typeof schema.minContains !== "number") return undefined;
+  if (typeof schema.minContains === "number") return schema.minContains;
+  return "contains" in schema ? 1 : undefined;
+}
+
+function compareMinContains(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldValue = effectiveMinContains(baseline);
+  const newValue = effectiveMinContains(candidate);
+  if (oldValue === undefined && newValue === undefined) return;
+  if (oldValue === undefined && newValue !== undefined) {
+    push(ctx, narrowingSeverity(ctx), "MIN_CONTAINS_ADDED", path, `Candidate adds minContains: ${newValue}.`);
+    return;
+  }
+  if (oldValue !== undefined && newValue === undefined) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "compatible" : "review",
+      "MIN_CONTAINS_REMOVED",
+      path,
+      "Candidate removes minContains.",
+    );
+    return;
+  }
+  if (oldValue === undefined || newValue === undefined || oldValue === newValue) return;
+  if (newValue > oldValue) {
+    push(ctx, narrowingSeverity(ctx), "MIN_CONTAINS_NARROWED", path, `minContains moved from ${oldValue} to ${newValue}.`);
+    return;
+  }
+  push(
+    ctx,
+    ctx.direction === "input" ? "compatible" : "review",
+    "MIN_CONTAINS_WIDENED",
+    path,
+    `minContains moved from ${oldValue} to ${newValue}.`,
+  );
+}
+
+function compareUniqueItems(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldUnique = baseline.uniqueItems === true;
+  const newUnique = candidate.uniqueItems === true;
+  if (oldUnique === newUnique) return;
+  if (!oldUnique && newUnique) {
+    if (arrayContainsDisjointFromItems(baseline) || arrayContainsDisjointFromItems(candidate)) return;
+    push(ctx, narrowingSeverity(ctx), "UNIQUE_ITEMS_ADDED", path, "Candidate now requires uniqueItems.");
+    return;
+  }
+  push(
+    ctx,
+    ctx.direction === "input" ? "compatible" : "review",
+    "UNIQUE_ITEMS_REMOVED",
+    path,
+    "Candidate no longer requires uniqueItems.",
+  );
 }
 
 function compareFormat(
@@ -411,13 +591,7 @@ function compareFormat(
 
   if (oldFormat === undefined && newFormat !== undefined) {
     if (KNOWN_STRING_FORMATS.has(newFormat)) {
-      push(
-        ctx,
-        "breaking",
-        "FORMAT_ADDED",
-        path,
-        `Candidate adds format "${newFormat}", which is stricter than an unconstrained value.`,
-      );
+      push(ctx, "breaking", "FORMAT_ADDED", path, `Candidate adds format "${newFormat}", which is stricter than an unconstrained value.`);
     } else {
       push(
         ctx,
@@ -457,24 +631,18 @@ function compareLen(
   if (oldValue === undefined && newValue === undefined) return;
   const code = key.replace(/[A-Z]/g, (ch) => `_${ch}`).toUpperCase();
   if (oldValue === undefined && newValue !== undefined) {
-    push(ctx, "breaking", `${code}_ADDED`, path, `Candidate adds ${key}: ${newValue}.`);
+    push(ctx, narrowingSeverity(ctx), `${code}_ADDED`, path, `Candidate adds ${key}: ${newValue}.`);
     return;
   }
   if (oldValue !== undefined && newValue === undefined) {
-    push(
-      ctx,
-      ctx.direction === "input" ? "compatible" : "review",
-      `${code}_REMOVED`,
-      path,
-      `Candidate removes ${key}.`,
-    );
+    push(ctx, ctx.direction === "input" ? "compatible" : "review", `${code}_REMOVED`, path, `Candidate removes ${key}.`);
     return;
   }
   if (oldValue === undefined || newValue === undefined) return;
   const narrowed = kind === "min" ? newValue > oldValue : newValue < oldValue;
   const widened = kind === "min" ? newValue < oldValue : newValue > oldValue;
   if (narrowed) {
-    push(ctx, "breaking", `${code}_NARROWED`, path, `${key} moved from ${oldValue} to ${newValue}.`);
+    push(ctx, narrowingSeverity(ctx), `${code}_NARROWED`, path, `${key} moved from ${oldValue} to ${newValue}.`);
   } else if (widened) {
     push(
       ctx,
@@ -492,78 +660,80 @@ function compareArray(
   path: string,
   ctx: Ctx,
 ): void {
-  comparePrefixItems(baseline, candidate, path, ctx);
+  if (!schemaAcceptsArrays(baseline) && !schemaAcceptsArrays(candidate)) return;
 
-  const oldPrefix = asArray(baseline.prefixItems);
-  const newPrefix = asArray(candidate.prefixItems);
-  if (!("items" in baseline) && !("items" in candidate) && !oldPrefix && !newPrefix) return;
+  const oldView = tupleView(baseline, ctx.baselineDialect);
+  const newView = tupleView(candidate, ctx.candidateDialect);
+  const oldHas = "items" in baseline || "prefixItems" in baseline || "additionalItems" in baseline || "unevaluatedItems" in baseline;
+  const newHas = "items" in candidate || "prefixItems" in candidate || "additionalItems" in candidate || "unevaluatedItems" in candidate;
+  if (!oldHas && !newHas && !oldView.tuple && !newView.tuple) return;
 
-  const oldItems = (("items" in baseline ? baseline.items : true) ?? true) as Schema;
-  const newItems = (("items" in candidate ? candidate.items : true) ?? true) as Schema;
-  walk(oldItems, newItems, `${path}/items`, ctx);
+  const shared = Math.min(oldView.prefix.length, newView.prefix.length);
+  for (let index = 0; index < shared; index += 1) {
+    walk(oldView.prefix[index] ?? true, newView.prefix[index] ?? true, `${path}/prefixItems/${index}`, ctx);
+  }
+  for (let index = shared; index < newView.prefix.length; index += 1) {
+    walk(oldView.rest, newView.prefix[index] ?? true, `${path}/prefixItems/${index}`, ctx);
+  }
+  for (let index = shared; index < oldView.prefix.length; index += 1) {
+    walk(oldView.prefix[index] ?? true, newView.rest, `${path}/prefixItems/${index}`, ctx);
+  }
+
+  if (!oldView.tuple && !newView.tuple) {
+    walk(oldView.rest, newView.rest, `${path}/items`, ctx);
+  } else {
+    walk(oldView.rest, newView.rest, `${path}/items`, ctx);
+  }
+
+  compareContains(baseline, candidate, path, ctx);
+  compareUnevaluatedItems(baseline, candidate, path, ctx);
 }
 
-function comparePrefixItems(
+function compareContains(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
   path: string,
   ctx: Ctx,
 ): void {
-  const oldPrefix = asArray(baseline.prefixItems);
-  const newPrefix = asArray(candidate.prefixItems);
-  if (!oldPrefix && !newPrefix) return;
-
-  const oldItems = (("items" in baseline ? baseline.items : true) ?? true) as Schema;
-  const newItems = (("items" in candidate ? candidate.items : true) ?? true) as Schema;
-  const oldCount = oldPrefix?.length ?? 0;
-  const newCount = newPrefix?.length ?? 0;
-  const shared = Math.min(oldCount, newCount);
-
-  for (let index = 0; index < shared; index += 1) {
-    const oldSlot = (oldPrefix?.[index] ?? true) as Schema;
-    const newSlot = (newPrefix?.[index] ?? true) as Schema;
-    if (!isSchema(oldSlot) || !isSchema(newSlot)) {
-      push(
-        ctx,
-        "review",
-        "COMPOSITION_CHANGED",
-        `${path}/prefixItems/${index}`,
-        "prefixItems entries are not comparable schemas.",
-      );
-      continue;
-    }
-    walk(oldSlot, newSlot, `${path}/prefixItems/${index}`, ctx);
+  if (!("contains" in baseline) && !("contains" in candidate)) return;
+  const oldContains = (("contains" in baseline ? baseline.contains : true) ?? true) as Schema;
+  const newContains = (("contains" in candidate ? candidate.contains : true) ?? true) as Schema;
+  if (!("contains" in baseline) && "contains" in candidate) {
+    push(ctx, narrowingSeverity(ctx), "CONTAINS_ADDED", `${path}/contains`, "Candidate adds a contains constraint.");
+  } else if ("contains" in baseline && !("contains" in candidate)) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "compatible" : "review",
+      "CONTAINS_REMOVED",
+      `${path}/contains`,
+      "Candidate removes contains.",
+    );
   }
-
-  for (let index = shared; index < newCount; index += 1) {
-    const newSlot = (newPrefix?.[index] ?? true) as Schema;
-    if (!isSchema(newSlot)) {
-      push(
-        ctx,
-        "review",
-        "COMPOSITION_CHANGED",
-        `${path}/prefixItems/${index}`,
-        "prefixItems entries are not comparable schemas.",
-      );
-      continue;
-    }
-    walk(oldItems, newSlot, `${path}/prefixItems/${index}`, ctx);
+  if (isSchema(oldContains) && isSchema(newContains)) {
+    walk(oldContains, newContains, `${path}/contains`, ctx);
   }
+}
 
-  for (let index = shared; index < oldCount; index += 1) {
-    const oldSlot = (oldPrefix?.[index] ?? true) as Schema;
-    if (!isSchema(oldSlot)) {
-      push(
-        ctx,
-        "review",
-        "COMPOSITION_CHANGED",
-        `${path}/prefixItems/${index}`,
-        "prefixItems entries are not comparable schemas.",
-      );
-      continue;
-    }
-    walk(oldSlot, newItems, `${path}/prefixItems/${index}`, ctx);
+function compareUnevaluatedItems(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  if (!("unevaluatedItems" in baseline) && !("unevaluatedItems" in candidate)) return;
+  const oldValue = (("unevaluatedItems" in baseline ? baseline.unevaluatedItems : true) ?? true) as Schema;
+  const newValue = (("unevaluatedItems" in candidate ? candidate.unevaluatedItems : true) ?? true) as Schema;
+  if (oldValue !== false && newValue === false) {
+    push(
+      ctx,
+      narrowingSeverity(ctx),
+      "UNEVALUATED_ITEMS_CLOSED",
+      `${path}/unevaluatedItems`,
+      "Candidate now rejects unevaluated items.",
+    );
+    return;
   }
+  if (isSchema(oldValue) && isSchema(newValue)) walk(oldValue, newValue, `${path}/unevaluatedItems`, ctx);
 }
 
 function compareObject(
@@ -572,6 +742,10 @@ function compareObject(
   path: string,
   ctx: Ctx,
 ): void {
+  if (!schemaAcceptsObjects(baseline) && !schemaAcceptsObjects(candidate) && !hasObjectKeywords(baseline) && !hasObjectKeywords(candidate)) {
+    return;
+  }
+
   const oldProps = asRecord(baseline.properties);
   const newProps = asRecord(candidate.properties);
   const oldRequired = new Set(asStringArray(baseline.required));
@@ -585,7 +759,7 @@ function compareObject(
 
     if (inOld && !inNew) {
       if (ctx.direction === "input") {
-        const closed = candidate.additionalProperties === false;
+        const closed = extraClosed(candidate);
         push(
           ctx,
           closed || oldRequired.has(name) ? "breaking" : "review",
@@ -596,13 +770,7 @@ function compareObject(
             : `Property "${name}" was removed. Callers may still send it.`,
         );
       } else if (oldRequired.has(name)) {
-        push(
-          ctx,
-          "breaking",
-          "OUTPUT_REQUIRED_REMOVED",
-          child,
-          `Output no longer guarantees required field "${name}".`,
-        );
+        push(ctx, "breaking", "OUTPUT_REQUIRED_REMOVED", child, `Output no longer guarantees required field "${name}".`);
       } else {
         push(ctx, "review", "OUTPUT_PROPERTY_REMOVED", child, `Optional output field "${name}" was removed.`);
       }
@@ -611,13 +779,23 @@ function compareObject(
 
     if (!inOld && inNew) {
       if (ctx.direction === "input" && newRequired.has(name)) {
+        if (baselineAllowsOmitting(ctx, child, name)) {
+          push(
+            ctx,
+            "breaking",
+            "REQUIRED_ADDED",
+            child,
+            `Property "${name}" is now required. Callers that omit it will fail.`,
+            `Keep "${name}" optional, or ship a new tool name.`,
+          );
+        }
+      } else if (ctx.direction === "input" && newProps[name] === false && !extraClosed(baseline)) {
         push(
           ctx,
           "breaking",
-          "REQUIRED_ADDED",
+          "PROPERTY_NOW_REJECTED",
           child,
-          `Property "${name}" is now required. Callers that omit it will fail.`,
-          `Keep "${name}" optional, or ship a new tool name.`,
+          `Optional property "${name}" is now rejected. Callers that still send it will fail.`,
         );
       } else {
         push(
@@ -628,33 +806,26 @@ function compareObject(
           `Property "${name}" was added.`,
         );
       }
-      if (inNew && newProps[name] !== undefined) {
-        // new property schema is informational only
-      }
       continue;
     }
 
     if (ctx.direction === "input" && !oldRequired.has(name) && newRequired.has(name)) {
-      push(
-        ctx,
-        "breaking",
-        "REQUIRED_ADDED",
-        child,
-        `Property "${name}" changed from optional to required.`,
-        `Keep "${name}" optional, or ship a new tool name.`,
-      );
+      if (baselineAllowsOmitting(ctx, child, name)) {
+        push(
+          ctx,
+          "breaking",
+          "REQUIRED_ADDED",
+          child,
+          `Property "${name}" changed from optional to required.`,
+          `Keep "${name}" optional, or ship a new tool name.`,
+        );
+      }
     }
     if (ctx.direction === "input" && oldRequired.has(name) && !newRequired.has(name)) {
       push(ctx, "compatible", "REQUIRED_REMOVED", child, `Property "${name}" is now optional.`);
     }
     if (ctx.direction === "output" && oldRequired.has(name) && !newRequired.has(name)) {
-      push(
-        ctx,
-        "breaking",
-        "OUTPUT_REQUIRED_WEAKENED",
-        `${path}/required`,
-        `Output field "${name}" is no longer required.`,
-      );
+      push(ctx, "breaking", "OUTPUT_REQUIRED_WEAKENED", `${path}/required`, `Output field "${name}" is no longer required.`);
     }
     if (ctx.direction === "output" && !oldRequired.has(name) && newRequired.has(name)) {
       push(ctx, "compatible", "OUTPUT_REQUIRED_ADDED", `${path}/required`, `Output field "${name}" is now required.`);
@@ -665,9 +836,27 @@ function compareObject(
     }
   }
 
-  const oldAdditional = baseline.additionalProperties;
-  const newAdditional = candidate.additionalProperties;
-  if (oldAdditional !== false && newAdditional === false) {
+  compareAdditionalProperties(baseline, candidate, path, ctx);
+  compareUnevaluatedProperties(baseline, candidate, path, ctx);
+  comparePropertyNames(baseline, candidate, path, ctx);
+  compareDependentRequired(baseline, candidate, path, ctx);
+  compareDependentSchemas(baseline, candidate, path, ctx);
+  comparePatternProperties(baseline, candidate, path, ctx);
+}
+
+function compareAdditionalProperties(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  if (flatClosedEquivalent(baseline, candidate)) return;
+
+  const oldExtra = extraSchema(baseline);
+  const newExtra = extraSchema(candidate);
+  if (sameJson(oldExtra, newExtra) && baseline.additionalProperties === candidate.additionalProperties) return;
+
+  if (oldExtra !== false && newExtra === false) {
     push(
       ctx,
       ctx.direction === "input" ? "breaking" : "review",
@@ -675,21 +864,44 @@ function compareObject(
       `${path}/additionalProperties`,
       "Candidate now rejects undeclared properties.",
     );
-  } else if (oldAdditional === false && newAdditional !== false) {
+    return;
+  }
+  if (oldExtra === false && newExtra !== false) {
     push(
       ctx,
-      "compatible",
-      "ADDITIONAL_PROPERTIES_OPENED",
+      ctx.direction === "input" ? "compatible" : "breaking",
+      ctx.direction === "input" ? "ADDITIONAL_PROPERTIES_OPENED" : "OUTPUT_ADDITIONAL_PROPERTIES_OPENED",
       `${path}/additionalProperties`,
-      "Candidate now accepts undeclared properties.",
+      ctx.direction === "input"
+        ? "Candidate now accepts undeclared properties."
+        : "Output additionalProperties opened, so the server may emit keys the baseline reader schema rejected.",
     );
-  } else if (isSchema(oldAdditional) && isSchema(newAdditional) && oldAdditional !== true && newAdditional !== true) {
-    walk(oldAdditional, newAdditional, `${path}/additionalProperties`, ctx);
+    return;
   }
-
-  compareUnevaluatedProperties(baseline, candidate, path, ctx);
-  comparePropertyNames(baseline, candidate, path, ctx);
-  compareDependentRequired(baseline, candidate, path, ctx);
+  if (oldExtra === true && newExtra !== true && newExtra !== false) {
+    push(
+      ctx,
+      narrowingSeverity(ctx),
+      "ADDITIONAL_PROPERTIES_NARROWED",
+      `${path}/additionalProperties`,
+      "Candidate now constrains undeclared properties with a schema.",
+    );
+    walk(true, newExtra, `${path}/additionalProperties`, ctx);
+    return;
+  }
+  if (oldExtra !== true && oldExtra !== false && newExtra === true) {
+    push(
+      ctx,
+      ctx.direction === "input" ? "compatible" : "review",
+      "ADDITIONAL_PROPERTIES_WIDENED",
+      `${path}/additionalProperties`,
+      "Candidate no longer constrains undeclared properties.",
+    );
+    return;
+  }
+  if (isSchema(oldExtra) && isSchema(newExtra) && oldExtra !== true && newExtra !== true) {
+    walk(oldExtra, newExtra, `${path}/additionalProperties`, ctx);
+  }
 }
 
 function compareUnevaluatedProperties(
@@ -698,10 +910,16 @@ function compareUnevaluatedProperties(
   path: string,
   ctx: Ctx,
 ): void {
+  if (flatClosedEquivalent(baseline, candidate)) return;
   const oldValue = baseline.unevaluatedProperties;
   const newValue = candidate.unevaluatedProperties;
   if (oldValue === undefined && newValue === undefined) return;
-  if (oldValue !== false && newValue === false) {
+
+  const oldExtra = oldValue === undefined ? true : oldValue;
+  const newExtra = newValue === undefined ? true : newValue;
+
+  if (oldExtra !== false && newExtra === false) {
+    if (extraClosed(baseline) && extraClosed(candidate)) return;
     push(
       ctx,
       ctx.direction === "input" ? "breaking" : "review",
@@ -711,13 +929,23 @@ function compareUnevaluatedProperties(
     );
     return;
   }
-  if (oldValue === false && newValue !== false) {
+  if (oldExtra === false && newExtra !== false) {
     push(
       ctx,
-      ctx.direction === "input" ? "compatible" : "review",
+      ctx.direction === "input" ? "compatible" : "breaking",
       "UNEVALUATED_PROPERTIES_OPENED",
       `${path}/unevaluatedProperties`,
       "Candidate now accepts unevaluated properties.",
+    );
+    return;
+  }
+  if ((oldExtra === true || oldExtra === undefined) && isSchema(newExtra) && newExtra !== true && newExtra !== false) {
+    push(
+      ctx,
+      narrowingSeverity(ctx),
+      "UNEVALUATED_PROPERTIES_NARROWED",
+      `${path}/unevaluatedProperties`,
+      "Candidate now constrains unevaluated properties with a schema.",
     );
     return;
   }
@@ -744,8 +972,8 @@ function compareDependentRequired(
   path: string,
   ctx: Ctx,
 ): void {
-  const oldDeps = asStringListMap(baseline.dependentRequired);
-  const newDeps = asStringListMap(candidate.dependentRequired);
+  const oldDeps = asStringListMap(baseline.dependentRequired) ?? draft04DependentRequired(baseline);
+  const newDeps = asStringListMap(candidate.dependentRequired) ?? draft04DependentRequired(candidate);
   if (!oldDeps && !newDeps) return;
 
   const keys = new Set([...Object.keys(oldDeps ?? {}), ...Object.keys(newDeps ?? {})]);
@@ -796,6 +1024,80 @@ function compareDependentRequired(
   }
 }
 
+function compareDependentSchemas(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldDeps = asRecord(baseline.dependentSchemas);
+  const newDeps = asRecord(candidate.dependentSchemas);
+  if (Object.keys(oldDeps).length === 0 && Object.keys(newDeps).length === 0) return;
+  const keys = new Set([...Object.keys(oldDeps), ...Object.keys(newDeps)]);
+  for (const key of keys) {
+    const child = `${path}/dependentSchemas/${escapePointer(key)}`;
+    if (!(key in oldDeps) && key in newDeps) {
+      push(ctx, narrowingSeverity(ctx), "DEPENDENT_SCHEMA_ADDED", child, `Candidate adds dependentSchemas for "${key}".`);
+      continue;
+    }
+    if (key in oldDeps && !(key in newDeps)) {
+      push(
+        ctx,
+        ctx.direction === "input" ? "compatible" : "review",
+        "DEPENDENT_SCHEMA_REMOVED",
+        child,
+        `Candidate removes dependentSchemas for "${key}".`,
+      );
+      continue;
+    }
+    walk((oldDeps[key] ?? true) as Schema, (newDeps[key] ?? true) as Schema, child, ctx);
+  }
+}
+
+function comparePatternProperties(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldProps = asRecord(baseline.patternProperties);
+  const newProps = asRecord(candidate.patternProperties);
+  if (Object.keys(oldProps).length === 0 && Object.keys(newProps).length === 0) return;
+  const keys = new Set([...Object.keys(oldProps), ...Object.keys(newProps)]);
+  for (const pattern of keys) {
+    const child = `${path}/patternProperties/${escapePointer(pattern)}`;
+    if (!(pattern in oldProps) && pattern in newProps) {
+      push(ctx, narrowingSeverity(ctx), "PATTERN_PROPERTIES_ADDED", child, `Candidate adds patternProperties "${pattern}".`);
+      continue;
+    }
+    if (pattern in oldProps && !(pattern in newProps)) {
+      const closed =
+        candidate.additionalProperties === false ||
+        (isSchema(candidate.additionalProperties) && candidate.additionalProperties !== true) ||
+        candidate.unevaluatedProperties === false;
+      if (ctx.direction === "input" && closed) {
+        push(
+          ctx,
+          "breaking",
+          "PATTERN_PROPERTIES_REMOVED",
+          child,
+          `patternProperties "${pattern}" was removed and extra keys are closed, so previously accepted matching keys are rejected.`,
+        );
+      } else {
+        push(
+          ctx,
+          ctx.direction === "input" ? "compatible" : "review",
+          "PATTERN_PROPERTIES_REMOVED",
+          child,
+          `Candidate removes patternProperties "${pattern}".`,
+        );
+      }
+      continue;
+    }
+    walk((oldProps[pattern] ?? true) as Schema, (newProps[pattern] ?? true) as Schema, child, ctx);
+  }
+}
+
 function compareComposition(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
@@ -804,9 +1106,8 @@ function compareComposition(
 ): void {
   compareBranchList(baseline, candidate, path, ctx, "anyOf");
   compareBranchList(baseline, candidate, path, ctx, "allOf");
-  compareBranchList(baseline, candidate, path, ctx, "oneOf");
+  compareOneOf(baseline, candidate, path, ctx);
   compareNot(baseline, candidate, path, ctx);
-  compareConditional(baseline, candidate, path, ctx);
 }
 
 function compareNot(
@@ -821,40 +1122,21 @@ function compareNot(
   if (oldHas && newHas) {
     if (!isSchema(baseline.not) || !isSchema(candidate.not)) {
       if (!sameJson(baseline.not, candidate.not)) {
-        push(
-          ctx,
-          "review",
-          "COMPOSITION_CHANGED",
-          `${path}/not`,
-          "not changed and cannot be compared as schemas.",
-        );
+        push(ctx, "review", "COMPOSITION_CHANGED", `${path}/not`, "not changed and cannot be compared as schemas.");
       }
       return;
     }
-    // `not` inverts the accepted set, so the inner schemas are compared in reverse.
     walk(candidate.not as Schema, baseline.not as Schema, `${path}/not`, ctx);
     return;
   }
   if (!oldHas && newHas) {
-    push(
-      ctx,
-      "breaking",
-      "NOT_ADDED",
-      `${path}/not`,
-      "Candidate adds a not constraint that can reject previously accepted values.",
-    );
+    push(ctx, narrowingSeverity(ctx), "NOT_ADDED", `${path}/not`, "Candidate adds a not constraint that can reject previously accepted values.");
     return;
   }
-  push(
-    ctx,
-    ctx.direction === "input" ? "compatible" : "review",
-    "NOT_REMOVED",
-    `${path}/not`,
-    "Candidate removes the previous not constraint.",
-  );
+  push(ctx, ctx.direction === "input" ? "compatible" : "review", "NOT_REMOVED", `${path}/not`, "Candidate removes the previous not constraint.");
 }
 
-function compareConditional(
+function compareConditionals(
   baseline: Record<string, unknown>,
   candidate: Record<string, unknown>,
   path: string,
@@ -872,16 +1154,25 @@ function compareConditional(
         continue;
       }
       if (!sameJson(baseline[key], candidate[key])) {
-        push(
-          ctx,
-          "review",
-          "COMPOSITION_CHANGED",
-          `${path}/${key}`,
-          `${key} changed and cannot be compared as schemas.`,
-        );
+        push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}`, `${key} changed and cannot be compared as schemas.`);
       }
     }
     return;
+  }
+
+  const witness = generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+    direction: ctx.direction,
+    dialect: ctx.baselineDialect,
+  });
+  if (witness !== undefined && validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)) {
+    const certified =
+      ctx.direction === "input"
+        ? certifyRoot(ctx, witness, "input")
+        : certifyRoot(ctx, witness, "output") || certifyRoot(ctx, witness, "output", "output-rejected");
+    if (certified) {
+      push(ctx, "breaking", "CONDITIONAL_NARROWED", `${path}/if`, "if / then / else changed and a certified witness distinguishes the schemas.");
+      return;
+    }
   }
 
   push(
@@ -898,7 +1189,7 @@ function compareBranchList(
   candidate: Record<string, unknown>,
   path: string,
   ctx: Ctx,
-  key: "anyOf" | "allOf" | "oneOf",
+  key: "anyOf" | "allOf",
 ): void {
   const oldHas = key in baseline;
   const newHas = key in candidate;
@@ -907,17 +1198,30 @@ function compareBranchList(
 
   const oldBranches = asArray(baseline[key]);
   const newBranches = asArray(candidate[key]);
+  const branchCountChanged =
+    !!oldBranches && !!newBranches && oldHas && newHas && oldBranches.length !== newBranches.length;
+  if (!branchCountChanged && compositionEquivalent(baseline, candidate, ctx)) return;
+
   if (!oldHas || !newHas || !oldBranches || !newBranches) {
-    push(
-      ctx,
-      "review",
-      "COMPOSITION_CHANGED",
-      `${path}/${key}`,
-      `${key} changed and cannot be paired because one side is missing a comparable ${key} list.`,
-    );
+    push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}`, `${key} changed and cannot be paired because one side is missing a comparable ${key} list.`);
     return;
   }
   if (oldBranches.length !== newBranches.length) {
+    const witness = generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+      direction: ctx.direction,
+      dialect: ctx.baselineDialect,
+    });
+    if (witness !== undefined && ctx.direction === "input" && certifyRoot(ctx, witness, "input")) {
+      push(ctx, "breaking", "SCHEMA_CONTRAVENTION", `${path}/${key}`, `${key} no longer accepts a value the baseline accepted.`);
+      return;
+    }
+    if (ctx.direction === "output") {
+      const violated = outputViolatedWitness(ctx, witness);
+      if (violated !== undefined) {
+        push(ctx, "breaking", "OUTPUT_GUARANTEE_WEAKENED", `${path}/${key}`, `${key} no longer preserves a baseline output guarantee.`);
+        return;
+      }
+    }
     push(
       ctx,
       "review",
@@ -928,23 +1232,110 @@ function compareBranchList(
     return;
   }
 
+  const mark = ctx.findings.length;
   const oldSorted = sortBranches(oldBranches);
   const newSorted = sortBranches(newBranches);
   for (let index = 0; index < oldSorted.length; index += 1) {
     const oldBranch = oldSorted[index];
     const newBranch = newSorted[index];
     if (!isSchema(oldBranch) || !isSchema(newBranch)) {
-      push(
-        ctx,
-        "review",
-        "COMPOSITION_CHANGED",
-        `${path}/${key}/${index}`,
-        `${key} branches are not comparable schemas after a stable sort.`,
-      );
+      push(ctx, "review", "COMPOSITION_CHANGED", `${path}/${key}/${index}`, `${key} branches are not comparable schemas after a stable sort.`);
       return;
     }
     walk(oldBranch, newBranch, `${path}/${key}/${index}`, ctx);
   }
+  suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate);
+}
+
+function compareOneOf(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  path: string,
+  ctx: Ctx,
+): void {
+  const oldHas = "oneOf" in baseline;
+  const newHas = "oneOf" in candidate;
+  if (!oldHas && !newHas) return;
+  if (sameJson(baseline.oneOf, candidate.oneOf)) return;
+
+  const overlap = oneOfOverlapWitness(baseline, candidate, ctx);
+  if (overlap !== undefined && ctx.direction === "input") {
+    push(
+      ctx,
+      "breaking",
+      "ONE_OF_OVERLAP",
+      `${path}/oneOf`,
+      "Candidate oneOf accepts a baseline value in zero or several branches, so exact-one semantics fail.",
+    );
+  }
+  if (ctx.direction === "output") {
+    const violated = outputViolatedWitness(ctx, overlap);
+    if (violated !== undefined) {
+      push(
+        ctx,
+        "breaking",
+        "ONE_OF_OVERLAP",
+        `${path}/oneOf`,
+        "Candidate oneOf produces a value the baseline reader schema rejects.",
+      );
+    }
+  }
+
+  const oldOneOfBranches = asArray(baseline.oneOf);
+  const newOneOfBranches = asArray(candidate.oneOf);
+  const oneOfCountChanged =
+    !!oldOneOfBranches && !!newOneOfBranches && oldHas && newHas && oldOneOfBranches.length !== newOneOfBranches.length;
+  if (!oneOfCountChanged && compositionEquivalent(baseline, candidate, ctx) && overlap === undefined) return;
+
+  const oldBranches = asArray(baseline.oneOf);
+  const newBranches = asArray(candidate.oneOf);
+  if (!oldHas || !newHas || !oldBranches || !newBranches) {
+    if (overlap === undefined) {
+      push(ctx, "review", "COMPOSITION_CHANGED", `${path}/oneOf`, "oneOf changed and cannot be paired because one side is missing a comparable oneOf list.");
+    }
+    return;
+  }
+  if (oldBranches.length !== newBranches.length) {
+    if (overlap === undefined) {
+      const witness = generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+        direction: ctx.direction,
+        dialect: ctx.baselineDialect,
+      });
+      if (witness !== undefined && ctx.direction === "input" && certifyRoot(ctx, witness, "input")) {
+        push(ctx, "breaking", "SCHEMA_CONTRAVENTION", `${path}/oneOf`, "oneOf no longer accepts a value the baseline accepted.");
+        return;
+      }
+      if (ctx.direction === "output") {
+        const violated = outputViolatedWitness(ctx, witness);
+        if (violated !== undefined) {
+          push(ctx, "breaking", "OUTPUT_GUARANTEE_WEAKENED", `${path}/oneOf`, "oneOf no longer preserves a baseline output guarantee.");
+          return;
+        }
+      }
+      push(
+        ctx,
+        "review",
+        "COMPOSITION_CHANGED",
+        `${path}/oneOf`,
+        `oneOf branch counts differ (${oldBranches.length} vs ${newBranches.length}). Pairwise comparison requires the same number of branches.`,
+      );
+    }
+    return;
+  }
+
+  const mark = ctx.findings.length;
+  const oldSorted = sortBranches(oldBranches);
+  const newSorted = sortBranches(newBranches);
+  for (let index = 0; index < oldSorted.length; index += 1) {
+    const oldBranch = oldSorted[index];
+    const newBranch = newSorted[index];
+    if (!isSchema(oldBranch) || !isSchema(newBranch)) {
+      push(ctx, "review", "COMPOSITION_CHANGED", `${path}/oneOf/${index}`, "oneOf branches are not comparable schemas after a stable sort.");
+      return;
+    }
+    walk(oldBranch, newBranch, `${path}/oneOf/${index}`, ctx);
+  }
+  if (overlap === undefined) suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate);
 }
 
 function compareMcpHeader(
@@ -953,6 +1344,7 @@ function compareMcpHeader(
   path: string,
   ctx: Ctx,
 ): void {
+  if (ctx.direction !== "input") return;
   if (sameJson(baseline["x-mcp-header"], candidate["x-mcp-header"])) return;
   push(
     ctx,
@@ -969,60 +1361,371 @@ function compareUnknownKeywords(
   path: string,
   ctx: Ctx,
 ): void {
-  const known = new Set([
-    ...ANNOTATIONS,
-    "type",
-    "enum",
-    "const",
-    "format",
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "minLength",
-    "maxLength",
-    "pattern",
-    "items",
-    "prefixItems",
-    "minItems",
-    "maxItems",
-    "properties",
-    "required",
-    "additionalProperties",
-    "unevaluatedProperties",
-    "propertyNames",
-    "dependentRequired",
-    "anyOf",
-    "oneOf",
-    "allOf",
-    "not",
-    "$ref",
-    "$defs",
-    "definitions",
-    "if",
-    "then",
-    "else",
-    "x-mcp-header",
-  ]);
-
   const keys = new Set([...Object.keys(baseline), ...Object.keys(candidate)]);
   for (const key of keys) {
-    if (known.has(key)) continue;
+    if (LEDGERED_SCHEMA_KEYWORDS.has(key) || ANNOTATIONS.has(key)) continue;
+    if (key === "$ref" || key === "$dynamicRef" || key === "$defs" || key === "definitions") continue;
     if (!sameJson(baseline[key], candidate[key])) {
-      push(
-        ctx,
-        "review",
-        "UNKNOWN_KEYWORD_CHANGED",
-        `${path}/${key}`,
-        `Keyword "${key}" changed and is not part of the compatibility subset.`,
-      );
+      push(ctx, "review", "UNKNOWN_KEYWORD_CHANGED", `${path}/${key}`, `Keyword "${key}" changed and is not part of the compatibility subset.`);
     }
   }
 }
 
+function proveContainment(ctx: Ctx): void {
+  if (!validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)) return;
+  const alreadyBreaking = ctx.findings.some((finding) => finding.severity === "breaking" && finding.tool === ctx.tool);
+  const witness =
+    generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+      direction: ctx.direction,
+      dialect: ctx.baselineDialect,
+    }) ??
+    generateCounterexample(ctx.baselineRoot, ctx.candidateRoot, {
+      direction: ctx.direction,
+      dialect: ctx.baselineDialect,
+    });
+  if (witness === undefined) return;
+  const certified =
+    ctx.direction === "input"
+      ? certifyRoot(ctx, witness, "input")
+      : certifyRoot(ctx, witness, "output") || certifyRoot(ctx, witness, "output", "output-rejected");
+  if (!certified) return;
+  if (alreadyBreaking) return;
+  if (ctx.direction === "input") {
+    push(ctx, "breaking", "SCHEMA_CONTRAVENTION", ctx.rootPath, "A certified witness is accepted by the baseline input schema and rejected by the candidate.");
+    return;
+  }
+  const oldValid = isValidAgainst(ctx.rawBaseline, witness, ctx.baselineDialect);
+  const newValid = isValidAgainst(ctx.rawCandidate, witness, ctx.candidateDialect);
+  if (newValid === true && oldValid === false) {
+    push(ctx, "breaking", "OUTPUT_GUARANTEE_WEAKENED", ctx.rootPath, "A certified witness is produced under the candidate output schema and rejected by the baseline reader schema.");
+  }
+}
+
+function annotateFindings(findings: Finding[], start: number, ctx: Ctx): void {
+  for (let index = start; index < findings.length; index += 1) {
+    const finding = findings[index];
+    if (!finding) continue;
+    finding.dialect = ctx.dialect;
+    if (finding.severity === "review") {
+      finding.proof = "unproven";
+      continue;
+    }
+    if (finding.severity === "compatible") {
+      finding.proof = "proven";
+      continue;
+    }
+
+    const local =
+      targetedWitnessFor(finding, ctx) ??
+      generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+        direction: ctx.direction,
+        dialect: ctx.baselineDialect,
+        findingCode: finding.code,
+        path: finding.path,
+      }) ??
+      generateCounterexample(ctx.baselineRoot, ctx.candidateRoot, {
+        direction: ctx.direction,
+        dialect: ctx.baselineDialect,
+        findingCode: finding.code,
+        path: finding.path,
+      });
+    const lifted =
+      local === undefined
+        ? undefined
+        : liftWitness(
+            ctx.rawBaseline,
+            ctx.rawCandidate,
+            relativePath(finding.path, ctx.rootPath),
+            local,
+            ctx.baselineDialect,
+            finding.code,
+            ctx.direction,
+          );
+    let witness = pickCertifiedWitness(ctx, local, lifted);
+    if (ctx.direction === "output" && (witness === undefined || !certifyRoot(ctx, witness, "output"))) {
+      const violated = outputViolatedWitness(ctx, witness);
+      if (violated !== undefined) witness = violated;
+    }
+    if (witness !== undefined) finding.witness = witness;
+
+    const direction = witnessDirection(ctx, finding);
+    finding.witnessDirection = direction;
+    const certified =
+      witness !== undefined &&
+      (direction === "input-rejected"
+        ? certifyRoot(ctx, witness, "input")
+        : direction === "output-rejected"
+          ? certifyRoot(ctx, witness, "output", "output-rejected")
+          : certifyRoot(ctx, witness, "output"));
+    finding.witnessCertified = certified;
+    finding.proof = certified
+      ? "witness"
+      : validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)
+        ? "heuristic"
+        : "unproven";
+    if (
+      finding.severity === "breaking" &&
+      !certified &&
+      (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate))
+    ) {
+      finding.severity = "review";
+      finding.proof = "unproven";
+    }
+  }
+}
+
+function certifyRoot(ctx: Ctx, witness: unknown, direction: Direction, mode?: OutputCertifyMode): boolean {
+  return certifyWitness(
+    ctx.rawBaseline,
+    ctx.rawCandidate,
+    witness,
+    direction,
+    ctx.baselineDialect,
+    ctx.candidateDialect,
+    mode,
+  );
+}
+
+function schemaHasDynamicRef(schema: Schema): boolean {
+  let found = false;
+  visitSchema(schema, (node) => {
+    if (typeof node.$dynamicRef === "string") found = true;
+  });
+  return found;
+}
+
+function baselineAllowsOmitting(ctx: Ctx, path: string, name: string): boolean {
+  if (!validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)) {
+    return true;
+  }
+  const omitted = omitFindingProperty(ctx.rawBaseline, path, ctx);
+  if (omitted !== undefined && isValidAgainst(ctx.rawBaseline, omitted, ctx.baselineDialect) === true) {
+    return true;
+  }
+  const samples = generateCandidatesFromSchema(ctx.rawBaseline, {
+    dialect: ctx.baselineDialect,
+    rootSchema: ctx.rawBaseline,
+    maxSamples: 32,
+  });
+  for (const sample of samples) {
+    if (!isRecord(sample)) continue;
+    const next = { ...sample };
+    delete next[name];
+    if (isValidAgainst(ctx.rawBaseline, next, ctx.baselineDialect) === true) return true;
+  }
+  const minimal = generateMinimalValid(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline });
+  if (isRecord(minimal)) {
+    const next = { ...minimal };
+    delete next[name];
+    if (isValidAgainst(ctx.rawBaseline, next, ctx.baselineDialect) === true) return true;
+  }
+  return false;
+}
+
+function patternRemovedWitness(ctx: Ctx, path: string): unknown | undefined {
+  const pattern = path.split("/").slice(-1)[0]?.replaceAll("~1", "/").replaceAll("~0", "~");
+  if (!pattern || !isRecord(ctx.rawBaseline)) return undefined;
+  const oldPatterns = isRecord(ctx.rawBaseline.patternProperties) ? ctx.rawBaseline.patternProperties : {};
+  const newPatterns =
+    isRecord(ctx.rawCandidate) && isRecord(ctx.rawCandidate.patternProperties) ? ctx.rawCandidate.patternProperties : {};
+  const remaining = Object.keys(newPatterns);
+  const names = [
+    ...Object.keys(isRecord(ctx.rawBaseline.properties) ? ctx.rawBaseline.properties : {}),
+    ...(isRecord(ctx.rawCandidate) && isRecord(ctx.rawCandidate.properties)
+      ? Object.keys(ctx.rawCandidate.properties)
+      : []),
+  ];
+  const key = synthesizePatternKey(pattern, remaining, names);
+  if (!key) return undefined;
+  const child = isSchema(oldPatterns[pattern]) ? oldPatterns[pattern] : true;
+  const value = generateMinimalValid(child, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }) ?? "x";
+  const minimal = generateMinimalValid(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline });
+  const witness = { ...(isRecord(minimal) ? minimal : {}), [key]: value };
+  return witness;
+}
+
+function pickCertifiedWitness(ctx: Ctx, local: unknown, lifted: unknown): unknown | undefined {
+  const candidates = [lifted, local].filter((value) => value !== undefined);
+  for (const witness of candidates) {
+    if (ctx.direction === "input" && certifyRoot(ctx, witness, "input")) {
+      return witness;
+    }
+    if (ctx.direction === "output") {
+      if (certifyRoot(ctx, witness, "output")) return witness;
+      if (certifyRoot(ctx, witness, "output", "output-rejected")) return witness;
+    }
+  }
+  return candidates[0];
+}
+
+function targetedWitnessFor(finding: Finding, ctx: Ctx): unknown | undefined {
+  if (finding.code === "ADDITIONAL_PROPERTIES_NARROWED" || finding.code === "UNEVALUATED_PROPERTIES_NARROWED" || finding.code === "ADDITIONAL_PROPERTIES_CLOSED" || finding.code === "UNEVALUATED_PROPERTIES_CLOSED") {
+    return extraPropertyWitness(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect);
+  }
+  if (finding.code === "OUTPUT_ADDITIONAL_PROPERTIES_OPENED" || finding.code === "UNEVALUATED_PROPERTIES_OPENED") {
+    return extraPropertyWitness(ctx.rawCandidate, ctx.rawBaseline, ctx.candidateDialect);
+  }
+  if (finding.code === "REQUIRED_ADDED") {
+    const omitted = omitFindingProperty(ctx.rawBaseline, finding.path, ctx);
+    if (omitted !== undefined) return omitted;
+    const samples = generateCandidatesFromSchema(ctx.rawBaseline, {
+      dialect: ctx.baselineDialect,
+      rootSchema: ctx.rawBaseline,
+      maxSamples: 32,
+    });
+    for (const sample of samples) {
+      if (certifyRoot(ctx, sample, "input")) return sample;
+    }
+  }
+  if (finding.code === "OUTPUT_REQUIRED_REMOVED" || finding.code === "OUTPUT_REQUIRED_WEAKENED") {
+    const omittedName = outputRequiredFieldName(finding);
+    const omitted = omitFindingProperty(ctx.rawCandidate, finding.path, ctx, omittedName);
+    if (omitted !== undefined && certifyRoot(ctx, omitted, "output")) return omitted;
+    const samples = generateCandidatesFromSchema(ctx.rawCandidate, {
+      dialect: ctx.candidateDialect,
+      rootSchema: ctx.rawCandidate,
+      maxSamples: 32,
+    });
+    for (const sample of samples) {
+      if (!isRecord(sample) || !omittedName) continue;
+      const next = { ...sample };
+      delete next[omittedName];
+      if (certifyRoot(ctx, next, "output")) return next;
+    }
+    if (omitted !== undefined) return omitted;
+  }
+  if (finding.code === "PROPERTY_REMOVED") {
+    const included = includeRemovedProperty(ctx.rawBaseline, finding.path, ctx);
+    if (included !== undefined) return included;
+  }
+  if (finding.code === "PATTERN_PROPERTIES_REMOVED" || finding.code === "PROPERTY_NOW_REJECTED") {
+    const patterned = patternRemovedWitness(ctx, finding.path);
+    if (patterned !== undefined) return patterned;
+  }
+  if (finding.code === "TYPE_NARROWED" || finding.code === "NOT_ADDED" || finding.code === "ONE_OF_OVERLAP" || finding.code === "SCHEMA_CONTRAVENTION") {
+    const generated = generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+      direction: ctx.direction,
+      dialect: ctx.baselineDialect,
+      findingCode: finding.code,
+    });
+    if (generated !== undefined) return generated;
+  }
+  return undefined;
+}
+
+function outputRequiredFieldName(finding: Finding): string | undefined {
+  const match = /field "([^"]+)"/.exec(finding.message);
+  if (match?.[1]) return match[1];
+  const last = finding.path.split("/").pop()?.replaceAll("~1", "/").replaceAll("~0", "~");
+  return last && last !== "required" ? last : undefined;
+}
+
+function outputViolatedWitness(ctx: Ctx, hint?: unknown): unknown | undefined {
+  if (hint !== undefined && certifyRoot(ctx, hint, "output")) return hint;
+  const generated =
+    generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+      direction: "output",
+      dialect: ctx.baselineDialect,
+    }) ??
+    findOutputViolatedWitness(ctx.rawBaseline, ctx.rawCandidate, ctx.candidateDialect, 64);
+  if (generated !== undefined && certifyRoot(ctx, generated, "output")) return generated;
+  return undefined;
+}
+
+function omitFindingProperty(schema: Schema, path: string, ctx: Ctx, omittedOverride?: string): unknown | undefined {
+  const relative = relativePath(path, ctx.rootPath);
+  const omittedName = omittedOverride ?? path.split("/").pop()?.replaceAll("~1", "/").replaceAll("~0", "~");
+  const dialect = ctx.direction === "output" ? ctx.candidateDialect : ctx.baselineDialect;
+  const lifted = liftWitness(schema, schema, relative, undefined, dialect, ctx.direction === "output" ? "OUTPUT_REQUIRED_WEAKENED" : "REQUIRED_ADDED", ctx.direction);
+  const repaired = repairOmittedObject(schema, lifted, ctx, omittedName);
+  if (repaired !== undefined) return repaired;
+  const minimal = generateMinimalValid(schema, { dialect, rootSchema: schema });
+  if (!isRecord(minimal) && !isRecord(lifted)) return undefined;
+  if (!omittedName || !isRecord(minimal)) return isRecord(lifted) || Array.isArray(lifted) ? lifted : undefined;
+  const next = { ...minimal };
+  delete next[omittedName];
+  return repairOmittedObject(schema, next, ctx, omittedName) ?? next;
+}
+
+function repairOmittedObject(schema: Schema, value: unknown, ctx: Ctx, omittedName?: string): unknown | undefined {
+  if (!isRecord(schema) || !isRecord(value)) return isRecord(value) || Array.isArray(value) ? value : undefined;
+  const dialect = ctx.direction === "output" ? ctx.candidateDialect : ctx.baselineDialect;
+  if (isValidAgainst(schema, value, dialect) === true) return value;
+  const next = { ...value };
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const minProperties = typeof schema.minProperties === "number" ? schema.minProperties : 0;
+  for (const [name, child] of Object.entries(properties)) {
+    if (name === omittedName || name in next) continue;
+    if (Object.keys(next).length >= Math.max(minProperties, 1) && isValidAgainst(schema, next, dialect) === true) break;
+    const filled = generateMinimalValid(isSchema(child) ? child : true, { dialect, rootSchema: schema });
+    next[name] = filled ?? "a";
+    if (isValidAgainst(schema, next, dialect) === true) return next;
+  }
+  return isValidAgainst(schema, next, dialect) === true ? next : value;
+}
+
+function includeRemovedProperty(schema: Schema, path: string, ctx: Ctx): unknown | undefined {
+  const minimal = generateMinimalValid(schema, { dialect: ctx.baselineDialect, rootSchema: schema });
+  const relative = relativePath(path, ctx.rootPath);
+  const name = path.split("/").slice(-1)[0]?.replaceAll("~1", "/").replaceAll("~0", "~");
+  if (!name) return minimal;
+  const nested = nestedPropertySchema(schema, relative);
+  const candidates: unknown[] = [];
+  const synthesized = generateMinimalValid(nested ?? true, { dialect: ctx.baselineDialect, rootSchema: schema });
+  if (synthesized !== undefined) candidates.push(synthesized);
+  candidates.push("a", "", 1, 0, true, false, null, [], {}, { id: "a" });
+  for (const value of candidates) {
+    const lifted = liftWitness(schema, schema, relative, value, ctx.baselineDialect);
+    if (lifted !== undefined && certifyRoot(ctx, lifted, "input")) {
+      return lifted;
+    }
+    if (isRecord(minimal)) {
+      const next = { ...minimal, [name]: value };
+      if (certifyRoot(ctx, next, "input")) return next;
+    }
+  }
+  const value = synthesized ?? "";
+  const lifted = liftWitness(schema, schema, relative, value, ctx.baselineDialect);
+  if (lifted !== undefined) return lifted;
+  if (!isRecord(minimal)) return undefined;
+  return { ...minimal, [name]: value };
+}
+
+function nestedPropertySchema(schema: Schema, relativePathValue: string): Schema | undefined {
+  const parts = relativePathValue.split("/").filter((part) => part.length > 0);
+  const propIndex = parts.lastIndexOf("properties");
+  if (propIndex < 0 || !parts[propIndex + 1] || !isRecord(schema)) return undefined;
+  let current: unknown = schema;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part === "properties") {
+      const name = parts[index + 1];
+      if (!name || !isRecord(current) || !isRecord(current.properties)) return undefined;
+      current = current.properties[name];
+      index += 1;
+      continue;
+    }
+    if (!isRecord(current) || part === undefined || !(part in current)) return isSchema(current) ? current : undefined;
+    current = current[part];
+  }
+  return isSchema(current) ? current : undefined;
+}
+
+function witnessDirection(ctx: Ctx, finding: Finding): NonNullable<Finding["witnessDirection"]> {
+  if (ctx.direction === "input") return "input-rejected";
+  if (finding.code === "OUTPUT_SCHEMA_REMOVED" || finding.code === "SCHEMA_NOW_ACCEPTS_VALUES") {
+    return "output-rejected";
+  }
+  return "output-violated";
+}
+
+function relativePath(path: string, rootPath: string): string {
+  return path.startsWith(rootPath) ? path.slice(rootPath.length) : path;
+}
+
 function prepareSchema(schema: Schema, path: string): PreparedSchema {
   const issues: RefIssue[] = [];
-  return { schema: inlineSchema(schema, schema, [], path, issues), issues };
+  return { schema: flattenSchema(inlineSchema(schema, schema, [], path, issues, 0)), issues };
 }
 
 function reportUnprovenRefs(
@@ -1041,10 +1744,15 @@ function reportUnprovenRefs(
     seen.add(key);
     push(ctx, "review", "COMPOSITION_CHANGED", issue.path, issue.message);
   }
-  if (
-    (oldPrepared.issues.length > 0 || newPrepared.issues.length > 0) &&
-    defsChanged(oldRoot, newRoot)
-  ) {
+  if ((oldPrepared.issues.length > 0 || newPrepared.issues.length > 0) && defsChanged(oldRoot, newRoot)) {
+    const witness = generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
+      direction: ctx.direction,
+      dialect: ctx.baselineDialect,
+    });
+    if (witness !== undefined && ctx.direction === "input" && certifyRoot(ctx, witness, "input")) {
+      push(ctx, "breaking", "SCHEMA_CONTRAVENTION", `${path}/$defs`, "A referenced definition changed and a certified witness distinguishes the schemas.");
+      return;
+    }
     push(
       ctx,
       "review",
@@ -1056,10 +1764,12 @@ function reportUnprovenRefs(
 }
 
 function defsChanged(baseline: Schema, candidate: Schema): boolean {
-  if (!isObjectSchema(baseline) || !isObjectSchema(candidate)) {
-    return !sameJson(baseline, candidate);
-  }
-  return !sameJson(baseline.$defs, candidate.$defs) || !sameJson(baseline.definitions, candidate.definitions);
+  if (!isObjectSchema(baseline) || !isObjectSchema(candidate)) return !sameJson(baseline, candidate);
+  return (
+    !sameJson(baseline.$defs, candidate.$defs) ||
+    !sameJson(baseline.definitions, candidate.definitions) ||
+    dynamicAnchorsChanged(baseline, candidate)
+  );
 }
 
 function inlineSchema(
@@ -1068,49 +1778,66 @@ function inlineSchema(
   stack: string[],
   path: string,
   issues: RefIssue[],
+  depth: number,
 ): Schema {
+  if (depth > MAX_DEPTH) {
+    issues.push({ path, message: "Schema nesting exceeded the depth limit while inlining refs." });
+    return schema;
+  }
   if (typeof schema === "boolean") return schema;
   if (!isObjectSchema(schema)) return schema;
 
   let current: Record<string, unknown> = { ...schema };
-  if ("$ref" in current) {
+  if (typeof current.$dynamicRef === "string") {
+    issues.push({
+      path: `${path}/$dynamicRef`,
+      message: `$dynamicRef ${current.$dynamicRef} is not inlined as a static $ref. Compatibility is certified only when the original schemas distinguish a witness.`,
+    });
+  }
+  if (typeof current.$ref === "string") {
     const ref = current.$ref;
-    if (typeof ref !== "string") {
-      issues.push({
-        path: `${path}/$ref`,
-        message: "$ref is not a string. Compatibility for composition is not proven automatically.",
-      });
+    const resolved = resolveLocalRef(ref, root, stack, false);
+    if (!resolved.ok) {
+      issues.push({ path: `${path}/$ref`, message: resolved.message });
     } else {
-      const resolved = resolveLocalRef(ref, root, stack);
-      if (!resolved.ok) {
-        issues.push({ path: `${path}/$ref`, message: resolved.message });
-      } else {
-        const siblings = { ...current };
-        delete siblings.$ref;
-        const inlinedTarget = inlineSchema(resolved.schema, root, [...stack, ref], path, issues);
-        const merged = mergeResolved(inlinedTarget, siblings);
-        if (typeof merged === "boolean") return merged;
-        current = merged;
-      }
+      const siblings = { ...current };
+      delete siblings.$ref;
+      const inlinedTarget = inlineSchema(resolved.schema, root, [...stack, ref], path, issues, depth + 1);
+      const merged = mergeResolved(inlinedTarget, siblings);
+      if (typeof merged === "boolean") return merged;
+      current = merged;
     }
+  } else if ("$ref" in current) {
+    issues.push({ path: `${path}/$ref`, message: "$ref is not a string. Compatibility for composition is not proven automatically." });
   }
 
-  return inlineChildren(current, root, stack, path, issues);
+  return inlineChildren(current, root, stack, path, issues, depth);
 }
 
 function mergeResolved(target: Schema, siblings: Record<string, unknown>): Schema {
   const siblingKeys = Object.keys(siblings);
   if (siblingKeys.length === 0) return target;
-
-  const assertionKeys = siblingKeys.filter((key) => !ANNOTATIONS.has(key));
-  if (assertionKeys.length === 0) {
-    if (target === true) return { ...siblings };
-    if (target === false) return false;
-    return { ...target, ...siblings };
-  }
-
+  const assertionKeys = siblingKeys.filter((key) => !ANNOTATIONS.has(key) && key !== "$defs" && key !== "definitions");
   if (target === true) return { ...siblings };
   if (target === false) return false;
+  if (!isRecord(target)) return { allOf: [target, siblings] };
+
+  if (assertionKeys.length === 0) return { ...target, ...siblings };
+
+  const merged: Record<string, unknown> = { ...target };
+  let conflict = false;
+  for (const key of siblingKeys) {
+    if (key === "$defs" || key === "definitions") {
+      merged[key] = siblings[key];
+      continue;
+    }
+    if (!(key in merged) || ANNOTATIONS.has(key) || sameJson(merged[key], siblings[key])) {
+      merged[key] = siblings[key];
+      continue;
+    }
+    conflict = true;
+  }
+  if (!conflict) return merged;
   return { allOf: [target, siblings] };
 }
 
@@ -1120,18 +1847,18 @@ function inlineChildren(
   stack: string[],
   path: string,
   issues: RefIssue[],
+  depth: number,
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...schema };
 
-  if (isObjectSchema(next.properties) || isRecord(next.properties)) {
-    const properties = asRecord(next.properties);
-    const inlinedProps: Record<string, unknown> = {};
-    for (const [name, value] of Object.entries(properties)) {
-      inlinedProps[name] = isSchema(value)
-        ? inlineSchema(value, root, stack, `${path}/properties/${escapePointer(name)}`, issues)
-        : value;
+  for (const key of ["properties", "patternProperties", "dependentSchemas"] as const) {
+    if (!isRecord(next[key])) continue;
+    const group = asRecord(next[key]);
+    const inlined: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(group)) {
+      inlined[name] = isSchema(value) ? inlineSchema(value, root, stack, `${path}/${key}/${escapePointer(name)}`, issues, depth + 1) : value;
     }
-    next.properties = inlinedProps;
+    next[key] = inlined;
   }
 
   for (const key of ["$defs", "definitions"] as const) {
@@ -1139,53 +1866,28 @@ function inlineChildren(
     const defs = asRecord(next[key]);
     const inlinedDefs: Record<string, unknown> = {};
     for (const [name, value] of Object.entries(defs)) {
-      inlinedDefs[name] = isSchema(value)
-        ? inlineSchema(value, root, stack, `${path}/${key}/${escapePointer(name)}`, issues)
-        : value;
+      inlinedDefs[name] = isSchema(value) ? inlineSchema(value, root, stack, `${path}/${key}/${escapePointer(name)}`, issues, depth + 1) : value;
     }
     next[key] = inlinedDefs;
   }
 
-  if ("items" in next) {
-    next.items = inlineMaybeSchema(next.items, root, stack, `${path}/items`, issues);
-  }
-  if ("prefixItems" in next) {
-    next.prefixItems = inlineMaybeSchema(next.prefixItems, root, stack, `${path}/prefixItems`, issues);
-  }
-  if ("propertyNames" in next) {
-    next.propertyNames = inlineMaybeSchema(next.propertyNames, root, stack, `${path}/propertyNames`, issues);
+  for (const key of ["items", "prefixItems", "propertyNames", "contains", "unevaluatedItems", "additionalItems"] as const) {
+    if (key in next) next[key] = inlineMaybeSchema(next[key], root, stack, `${path}/${key}`, issues, depth + 1);
   }
   if ("unevaluatedProperties" in next && next.unevaluatedProperties !== false) {
-    next.unevaluatedProperties = inlineMaybeSchema(
-      next.unevaluatedProperties,
-      root,
-      stack,
-      `${path}/unevaluatedProperties`,
-      issues,
-    );
+    next.unevaluatedProperties = inlineMaybeSchema(next.unevaluatedProperties, root, stack, `${path}/unevaluatedProperties`, issues, depth + 1);
   }
   if ("additionalProperties" in next && next.additionalProperties !== false) {
-    next.additionalProperties = inlineMaybeSchema(
-      next.additionalProperties,
-      root,
-      stack,
-      `${path}/additionalProperties`,
-      issues,
-    );
+    next.additionalProperties = inlineMaybeSchema(next.additionalProperties, root, stack, `${path}/additionalProperties`, issues, depth + 1);
   }
   for (const key of ["not", "if", "then", "else"] as const) {
-    if (key in next) {
-      next[key] = inlineMaybeSchema(next[key], root, stack, `${path}/${key}`, issues);
-    }
+    if (key in next) next[key] = inlineMaybeSchema(next[key], root, stack, `${path}/${key}`, issues, depth + 1);
   }
   for (const key of ["anyOf", "oneOf", "allOf"] as const) {
     const branches = asArray(next[key]);
     if (!branches) continue;
-    next[key] = branches.map((branch, index) =>
-      inlineMaybeSchema(branch, root, stack, `${path}/${key}/${index}`, issues),
-    );
+    next[key] = branches.map((branch, index) => inlineMaybeSchema(branch, root, stack, `${path}/${key}/${index}`, issues, depth + 1));
   }
-
   return next;
 }
 
@@ -1195,11 +1897,12 @@ function inlineMaybeSchema(
   stack: string[],
   path: string,
   issues: RefIssue[],
+  depth: number,
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((item, index) => inlineMaybeSchema(item, root, stack, `${path}/${index}`, issues));
+    return value.map((item, index) => inlineMaybeSchema(item, root, stack, `${path}/${index}`, issues, depth));
   }
-  if (isSchema(value)) return inlineSchema(value, root, stack, path, issues);
+  if (isSchema(value)) return inlineSchema(value, root, stack, path, issues, depth);
   return value;
 }
 
@@ -1207,79 +1910,121 @@ function resolveLocalRef(
   ref: string,
   root: Schema,
   stack: string[],
+  dynamic: boolean,
 ): { ok: true; schema: Schema } | { ok: false; message: string } {
   if (!ref.startsWith("#")) {
-    return {
-      ok: false,
-      message: `$ref ${ref} is remote. Compatibility for composition is not proven automatically.`,
-    };
-  }
-  const match = LOCAL_DEF_REF.exec(ref);
-  if (!match) {
-    return {
-      ok: false,
-      message: `$ref ${ref} is not a same-document #/$defs/Name or #/definitions/Name pointer, so it cannot be inlined.`,
-    };
+    return { ok: false, message: `$ref ${ref} is remote. Compatibility for composition is not proven automatically.` };
   }
   if (stack.includes(ref)) {
+    return { ok: false, message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.` };
+  }
+  const pointed = resolvePointer(root, ref) ?? resolveAnchor(root, ref);
+  if (pointed !== undefined) {
+    if (containsRef(pointed, ref) || refCycleFrom(pointed, root, [ref])) {
+      return { ok: false, message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.` };
+    }
+    return { ok: true, schema: pointed };
+  }
+  if (dynamic) {
     return {
       ok: false,
-      message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.`,
+      message: `$dynamicRef ${ref} is not resolved as a static $ref. Compatibility for composition is not proven automatically.`,
     };
   }
+  return { ok: false, message: `$ref ${ref} could not be resolved in this document.` };
+}
 
-  const containerName = match[1];
-  const rawName = match[2];
-  if (containerName === undefined || rawName === undefined) {
-    return {
-      ok: false,
-      message: `$ref ${ref} could not be resolved in this document.`,
-    };
+function resolveAnchor(root: Schema, ref: string): Schema | undefined {
+  if (!ref.startsWith("#") || ref === "#" || ref.startsWith("#/")) return undefined;
+  return findAnchor(root, ref.slice(1));
+}
+
+function resolvePointer(root: Schema, ref: string): Schema | undefined {
+  if (ref === "#" || ref === "#/") return root;
+  if (!ref.startsWith("#/")) return undefined;
+  const tokens = ref
+    .slice(2)
+    .split("/")
+    .map((token) => decodePointer(token));
+  let current: unknown = root;
+  for (const token of tokens) {
+    if (Array.isArray(current)) {
+      const index = Number(token);
+      if (!Number.isInteger(index) || index < 0 || index >= current.length) return undefined;
+      current = current[index];
+      continue;
+    }
+    if (!isRecord(current) || !(token in current)) return undefined;
+    current = current[token];
   }
-  const name = decodePointer(rawName);
-  if (!isObjectSchema(root)) {
-    return {
-      ok: false,
-      message: `$ref ${ref} could not be resolved in this document.`,
-    };
+  return isSchema(current) ? current : undefined;
+}
+
+function findAnchor(schema: Schema, anchor: string, seen: WeakSet<object> = new WeakSet()): Schema | undefined {
+  if (!isRecord(schema) || seen.has(schema)) return undefined;
+  seen.add(schema);
+  if (schema.$anchor === anchor || schema.$dynamicAnchor === anchor) return schema;
+  for (const key of ["$defs", "definitions", "properties", "patternProperties", "dependentSchemas"] as const) {
+    const group = schema[key];
+    if (!isRecord(group)) continue;
+    for (const child of Object.values(group)) {
+      if (!isSchema(child)) continue;
+      const found = findAnchor(child, anchor, seen);
+      if (found) return found;
+    }
   }
-  const container = root[containerName];
-  if (!isRecord(container) || !(name in container) || !isSchema(container[name])) {
-    return {
-      ok: false,
-      message: `$ref ${ref} could not be resolved in this document.`,
-    };
+  if (isSchema(schema.items)) {
+    const found = findAnchor(schema.items, anchor, seen);
+    if (found) return found;
   }
-  const target = container[name];
-  if (!isSchema(target)) {
-    return {
-      ok: false,
-      message: `$ref ${ref} could not be resolved in this document.`,
-    };
+  if (Array.isArray(schema.items)) {
+    for (const item of schema.items) {
+      if (!isSchema(item)) continue;
+      const found = findAnchor(item, anchor, seen);
+      if (found) return found;
+    }
   }
-  if (containsRef(target, ref) || refCycleFrom(target, root, [ref])) {
-    return {
-      ok: false,
-      message: `$ref ${ref} is recursive. Compatibility for composition is not proven automatically.`,
-    };
+  if (Array.isArray(schema.prefixItems)) {
+    for (const item of schema.prefixItems) {
+      if (!isSchema(item)) continue;
+      const found = findAnchor(item, anchor, seen);
+      if (found) return found;
+    }
   }
-  return { ok: true, schema: target };
+  for (const key of [
+    "additionalProperties",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "additionalItems",
+    "contains",
+    "propertyNames",
+    "not",
+    "if",
+    "then",
+    "else",
+  ] as const) {
+    if (!isSchema(schema[key])) continue;
+    const found = findAnchor(schema[key], anchor, seen);
+    if (found) return found;
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+    const branches = asArray(schema[key]);
+    if (!branches) continue;
+    for (const branch of branches) {
+      if (!isSchema(branch)) continue;
+      const found = findAnchor(branch, anchor, seen);
+      if (found) return found;
+    }
+  }
+  return undefined;
 }
 
 function refCycleFrom(schema: Schema, root: Schema, stack: string[]): boolean {
   if (!isObjectSchema(schema) && typeof schema !== "boolean") return false;
-  const refs = collectRefs(schema);
-  for (const ref of refs) {
+  for (const ref of collectRefs(schema)) {
     if (stack.includes(ref)) return true;
-    const match = LOCAL_DEF_REF.exec(ref);
-    if (!match || !isObjectSchema(root)) continue;
-    const containerName = match[1];
-    const rawName = match[2];
-    if (containerName === undefined || rawName === undefined) continue;
-    const container = root[containerName];
-    if (!isRecord(container)) continue;
-    const target = container[decodePointer(rawName)];
-    if (!isSchema(target)) continue;
+    const target = resolvePointer(root, ref);
+    if (target === undefined) continue;
     if (refCycleFrom(target, root, [...stack, ref])) return true;
   }
   return false;
@@ -1293,6 +2038,7 @@ function collectRefs(schema: Schema): string[] {
   const refs: string[] = [];
   visitSchema(schema, (node) => {
     if (typeof node.$ref === "string") refs.push(node.$ref);
+    if (typeof node.$dynamicRef === "string") refs.push(node.$dynamicRef);
   });
   return refs;
 }
@@ -1300,40 +2046,325 @@ function collectRefs(schema: Schema): string[] {
 function visitSchema(schema: Schema, visit: (node: Record<string, unknown>) => void): void {
   if (!isObjectSchema(schema)) return;
   visit(schema);
-  const properties = asRecord(schema.properties);
-  for (const value of Object.values(properties)) {
-    if (isSchema(value)) visitSchema(value, visit);
-  }
-  for (const key of ["$defs", "definitions"] as const) {
-    const defs = asRecord(schema[key]);
-    for (const value of Object.values(defs)) {
+  for (const key of ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"] as const) {
+    const group = asRecord(schema[key]);
+    for (const value of Object.values(group)) {
       if (isSchema(value)) visitSchema(value, visit);
     }
   }
   if (isSchema(schema.items)) visitSchema(schema.items, visit);
   if (Array.isArray(schema.items)) {
-    for (const item of schema.items) {
-      if (isSchema(item)) visitSchema(item, visit);
-    }
+    for (const item of schema.items) if (isSchema(item)) visitSchema(item, visit);
   }
   if (Array.isArray(schema.prefixItems)) {
-    for (const item of schema.prefixItems) {
-      if (isSchema(item)) visitSchema(item, visit);
-    }
+    for (const item of schema.prefixItems) if (isSchema(item)) visitSchema(item, visit);
   }
-  if (isSchema(schema.propertyNames)) visitSchema(schema.propertyNames, visit);
-  if (isSchema(schema.additionalProperties)) visitSchema(schema.additionalProperties, visit);
-  if (isSchema(schema.unevaluatedProperties)) visitSchema(schema.unevaluatedProperties, visit);
-  for (const key of ["not", "if", "then", "else"] as const) {
+  for (const key of ["propertyNames", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "contains", "additionalItems", "not", "if", "then", "else"] as const) {
     if (isSchema(schema[key])) visitSchema(schema[key], visit);
   }
   for (const key of ["anyOf", "oneOf", "allOf"] as const) {
     const branches = asArray(schema[key]);
     if (!branches) continue;
-    for (const branch of branches) {
-      if (isSchema(branch)) visitSchema(branch, visit);
+    for (const branch of branches) if (isSchema(branch)) visitSchema(branch, visit);
+  }
+}
+
+function flattenSchema(schema: Schema): Schema {
+  if (!isRecord(schema)) return schema;
+  let current: Record<string, unknown> = { ...schema };
+  current = normalizeConstEnum(current);
+  if (Array.isArray(current.allOf) && current.allOf.length > 0) {
+    const merged = mergeAllOfBranches(current);
+    if (merged) current = normalizeConstEnum(merged);
+  }
+  return current;
+}
+
+function mergeAllOfBranches(schema: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!Array.isArray(schema.allOf)) return undefined;
+  const merged: Record<string, unknown> = { ...schema };
+  delete merged.allOf;
+  const leftover: unknown[] = [];
+  for (const branch of schema.allOf) {
+    if (branch === true) continue;
+    if (branch === false) return { not: true };
+    if (!isRecord(branch)) return undefined;
+    const flat = flattenSchema(branch);
+    if (!isRecord(flat)) return undefined;
+    for (const [key, value] of Object.entries(flat)) {
+      if (ANNOTATIONS.has(key) || key === "$defs" || key === "definitions") {
+        merged[key] = value;
+        continue;
+      }
+      if (!(key in merged)) {
+        merged[key] = value;
+        continue;
+      }
+      const combined = mergeKeyword(key, merged[key], value);
+      if (combined.ok) {
+        merged[key] = combined.value;
+        continue;
+      }
+      leftover.push({ [key]: merged[key] }, { [key]: value });
     }
   }
+  if (leftover.length > 0) merged.allOf = leftover;
+  return merged;
+}
+
+function mergeKeyword(
+  key: string,
+  existing: unknown,
+  incoming: unknown,
+): { ok: true; value: unknown } | { ok: false } {
+  if (sameJson(existing, incoming)) return { ok: true, value: existing };
+  if (key === "required" && Array.isArray(existing) && Array.isArray(incoming)) {
+    return { ok: true, value: [...new Set([...asStringArray(existing), ...asStringArray(incoming)])] };
+  }
+  if ((key === "properties" || key === "patternProperties") && isRecord(existing) && isRecord(incoming)) {
+    return { ok: true, value: mergeSchemaMaps(existing, incoming) };
+  }
+  if (key === "dependentRequired" && isRecord(existing) && isRecord(incoming)) {
+    const merged: Record<string, string[]> = {};
+    for (const name of new Set([...Object.keys(existing), ...Object.keys(incoming)])) {
+      merged[name] = [...new Set([...asStringArray(existing[name]), ...asStringArray(incoming[name])])];
+    }
+    return { ok: true, value: merged };
+  }
+  if (key === "dependentSchemas" && isRecord(existing) && isRecord(incoming)) {
+    const merged: Record<string, unknown> = { ...existing };
+    for (const [name, value] of Object.entries(incoming)) {
+      merged[name] = name in merged ? { allOf: [merged[name], value] } : value;
+    }
+    return { ok: true, value: merged };
+  }
+  if (
+    (key === "minimum" ||
+      key === "exclusiveMinimum" ||
+      key === "minLength" ||
+      key === "minItems" ||
+      key === "minProperties" ||
+      key === "minContains") &&
+    typeof existing === "number" &&
+    typeof incoming === "number"
+  ) {
+    return { ok: true, value: Math.max(existing, incoming) };
+  }
+  if (
+    (key === "maximum" ||
+      key === "exclusiveMaximum" ||
+      key === "maxLength" ||
+      key === "maxItems" ||
+      key === "maxProperties" ||
+      key === "maxContains") &&
+    typeof existing === "number" &&
+    typeof incoming === "number"
+  ) {
+    return { ok: true, value: Math.min(existing, incoming) };
+  }
+  if (key === "type") {
+    const mergedType = intersectTypes(existing, incoming);
+    if (mergedType !== undefined) return { ok: true, value: mergedType };
+  }
+  if (key === "enum" && Array.isArray(existing) && Array.isArray(incoming)) {
+    return {
+      ok: true,
+      value: existing.filter((value) => incoming.some((item) => sameJson(item, value))),
+    };
+  }
+  if (key === "uniqueItems") return { ok: true, value: existing === true || incoming === true };
+  if (key === "additionalProperties" || key === "unevaluatedProperties" || key === "items" || key === "unevaluatedItems") {
+    if (existing === false || incoming === false) return { ok: true, value: false };
+    if (existing === true) return { ok: true, value: incoming };
+    if (incoming === true) return { ok: true, value: existing };
+    if (isSchema(existing) && isSchema(incoming)) return { ok: true, value: { allOf: [existing, incoming] } };
+  }
+  if (isSchema(existing) && isSchema(incoming)) {
+    return { ok: true, value: flattenSchema({ allOf: [existing, incoming] }) };
+  }
+  return { ok: false };
+}
+
+function mergeSchemaMaps(existing: Record<string, unknown>, incoming: Record<string, unknown>): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...existing };
+  for (const [name, value] of Object.entries(incoming)) {
+    if (!(name in merged)) {
+      merged[name] = value;
+      continue;
+    }
+    merged[name] = flattenSchema({ allOf: [merged[name], value] });
+  }
+  return merged;
+}
+
+function intersectTypes(left: unknown, right: unknown): unknown | undefined {
+  const leftSet = typeSet(left);
+  const rightSet = typeSet(right);
+  if (!leftSet || !rightSet) return undefined;
+  const values = [...new Set([...leftSet, ...rightSet])].filter((type) => covers(leftSet, type) && covers(rightSet, type));
+  if (leftSet.has("number") && rightSet.has("integer") && !values.includes("integer")) values.push("integer");
+  if (leftSet.has("integer") && rightSet.has("number") && !values.includes("integer")) values.push("integer");
+  if (values.length === 0) return undefined;
+  return values.length === 1 ? values[0] : values;
+}
+
+function normalizeConstEnum(schema: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...schema };
+  if (Array.isArray(next.enum) && next.enum.length === 1 && !("const" in next)) {
+    next.const = next.enum[0];
+  }
+  if ("const" in next && !Array.isArray(next.enum)) {
+    next.enum = [next.const];
+  }
+  return next;
+}
+
+function compositionEquivalent(baseline: Record<string, unknown>, candidate: Record<string, unknown>, ctx: Ctx): boolean {
+  if (!validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)) return false;
+  const left = generateSamples(baseline, ctx.baselineDialect);
+  const right = generateSamples(candidate, ctx.candidateDialect);
+  if (ctx.direction === "input") {
+    return left.every(
+      (sample) =>
+        isValidAgainst(baseline, sample, ctx.baselineDialect) !== true ||
+        isValidAgainst(candidate, sample, ctx.candidateDialect) === true,
+    );
+  }
+  const oldStillGuaranteed = left.every(
+    (sample) =>
+      isValidAgainst(baseline, sample, ctx.baselineDialect) !== true ||
+      isValidAgainst(candidate, sample, ctx.candidateDialect) === true,
+  );
+  const newStillReadable = right.every(
+    (sample) =>
+      isValidAgainst(candidate, sample, ctx.candidateDialect) !== true ||
+      isValidAgainst(baseline, sample, ctx.baselineDialect) === true,
+  );
+  return oldStillGuaranteed && newStillReadable;
+}
+
+function generateSamples(schema: Schema, dialect: SchemaDialect): unknown[] {
+  return [
+    ...((schema && typeof schema === "object" ? generateCounterexamplePool(schema, dialect) : []) as unknown[]),
+  ];
+}
+
+function generateCounterexamplePool(schema: Schema, dialect: SchemaDialect): unknown[] {
+  const samples: unknown[] = [];
+  const push = (value: unknown) => samples.push(value);
+  const minimal = generateMinimalValid(schema, { dialect, rootSchema: schema, maxSamples: 16 });
+  if (minimal !== undefined) push(minimal);
+  const counter = generateCounterexample(schema, schema, { dialect, maxSamples: 24 });
+  if (counter !== undefined) push(counter);
+  if (isRecord(schema) && Array.isArray(schema.enum)) {
+    for (const value of schema.enum) push(value);
+  }
+  if (isRecord(schema) && Array.isArray(schema.anyOf)) {
+    for (const branch of schema.anyOf) {
+      if (isSchema(branch)) samples.push(...generateCounterexamplePool(branch, dialect));
+    }
+  }
+  if (isRecord(schema) && Array.isArray(schema.oneOf)) {
+    for (const branch of schema.oneOf) {
+      if (isSchema(branch)) samples.push(...generateCounterexamplePool(branch, dialect));
+    }
+  }
+  return samples;
+}
+
+function suppressUncertifiedCompositionBreaks(
+  ctx: Ctx,
+  mark: number,
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+): void {
+  if (!compositionEquivalent(baseline, candidate, ctx)) return;
+  for (let index = ctx.findings.length - 1; index >= mark; index -= 1) {
+    const finding = ctx.findings[index];
+    if (finding?.severity === "breaking") ctx.findings.splice(index, 1);
+  }
+}
+
+function oneOfOverlapWitness(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  ctx: Ctx,
+): unknown | undefined {
+  if (!Array.isArray(candidate.oneOf)) return undefined;
+  const samples = [
+    ...generateCounterexamplePool(baseline, ctx.baselineDialect),
+    ...generateCounterexamplePool(candidate, ctx.candidateDialect),
+    ...generateCandidatesFromSchema(baseline, { dialect: ctx.baselineDialect, rootSchema: baseline, maxSamples: 48 }),
+    "abc",
+    "ab",
+    "abcd",
+    "a",
+  ];
+  for (const sample of samples) {
+    if (isValidAgainst(baseline, sample, ctx.baselineDialect) !== true) continue;
+    const matches = candidate.oneOf.filter(
+      (branch) => isSchema(branch) && isValidAgainst(branch, sample, ctx.candidateDialect) === true,
+    ).length;
+    if (matches !== 1) return sample;
+  }
+  return undefined;
+}
+
+function extraSchema(schema: Record<string, unknown>): Schema {
+  if (schema.additionalProperties === false) return false;
+  if (isSchema(schema.additionalProperties) && schema.additionalProperties !== true) return schema.additionalProperties;
+  if (schema.unevaluatedProperties === false && isFlatObject(schema)) return false;
+  if (isSchema(schema.unevaluatedProperties) && schema.unevaluatedProperties !== true && schema.unevaluatedProperties !== false) {
+    return schema.unevaluatedProperties;
+  }
+  return true;
+}
+
+function extraClosed(schema: Record<string, unknown>): boolean {
+  return extraSchema(schema) === false;
+}
+
+function flatClosedEquivalent(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
+  if (!isFlatObject(baseline) || !isFlatObject(candidate)) return false;
+  return extraClosed(baseline) && extraClosed(candidate);
+}
+
+function isFlatObject(schema: Record<string, unknown>): boolean {
+  return !("allOf" in schema) && !("anyOf" in schema) && !("oneOf" in schema) && !("if" in schema) && !("$ref" in schema);
+}
+
+function hasObjectKeywords(schema: Record<string, unknown>): boolean {
+  return (
+    "properties" in schema ||
+    "required" in schema ||
+    "additionalProperties" in schema ||
+    "unevaluatedProperties" in schema ||
+    "patternProperties" in schema ||
+    "minProperties" in schema ||
+    "maxProperties" in schema
+  );
+}
+
+function draft04DependentRequired(schema: Record<string, unknown>): Record<string, string[]> | undefined {
+  if (!isRecord(schema.dependencies)) return undefined;
+  const mapped: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(schema.dependencies)) {
+    if (Array.isArray(value)) mapped[key] = asStringArray(value);
+  }
+  return Object.keys(mapped).length > 0 ? mapped : undefined;
+}
+
+function dynamicAnchorsChanged(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
+  return !sameJson(collectAnchors(baseline), collectAnchors(candidate));
+}
+
+function collectAnchors(schema: Schema): string[] {
+  const anchors: string[] = [];
+  visitSchema(schema, (node) => {
+    if (typeof node.$dynamicAnchor === "string") anchors.push(node.$dynamicAnchor);
+    if (typeof node.$anchor === "string") anchors.push(node.$anchor);
+  });
+  return anchors.sort();
 }
 
 function sortBranches(branches: unknown[]): unknown[] {
@@ -1344,30 +2375,74 @@ function canonicalKey(value: unknown): string {
   return JSON.stringify(sortKeys(value));
 }
 
-function push(
-  ctx: Ctx,
-  severity: Severity,
-  code: string,
-  path: string,
-  message: string,
-  fix?: string,
-): void {
-  const finding: Finding = {
-    severity,
-    code,
-    tool: ctx.tool,
-    path,
-    message,
-  };
+function narrowingSeverity(ctx: Ctx): Severity {
+  return ctx.direction === "input" ? "breaking" : "compatible";
+}
+
+function push(ctx: Ctx, severity: Severity, code: string, path: string, message: string, fix?: string): void {
+  const finding: Finding = { severity, code, tool: ctx.tool, path, message };
   if (fix) finding.fix = fix;
   ctx.findings.push(finding);
 }
 
+function valuesAlreadyMatchTypes(schema: Record<string, unknown>, types: Set<string>): boolean {
+  const values = valueSet(schema);
+  if (!values || values.length === 0) return false;
+  return values.every((value) => valueMatchesTypes(value, types));
+}
+
+function valueMatchesTypes(value: unknown, types: Set<string>): boolean {
+  const actual = jsonTypeOf(value);
+  if (types.has(actual)) return true;
+  return actual === "integer" && types.has("number");
+}
+
+function jsonTypeOf(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+  return typeof value;
+}
+
+function integerAwareBound(
+  schema: Record<string, unknown>,
+  dialect: SchemaDialect,
+  kind: "min" | "max",
+): ReturnType<typeof effectiveMinimum> {
+  const bound = kind === "min" ? effectiveMinimum(schema, dialect) : effectiveMaximum(schema, dialect);
+  if (!bound || !schemaIntegerValued(schema)) return bound;
+  if (kind === "min") {
+    const value = bound.inclusive ? Math.ceil(bound.value) : Math.floor(bound.value) + 1;
+    return { value, inclusive: true, label: `>= ${value}` };
+  }
+  const value = bound.inclusive ? Math.floor(bound.value) : Math.ceil(bound.value) - 1;
+  return { value, inclusive: true, label: `<= ${value}` };
+}
+
+function schemaIntegerValued(schema: Record<string, unknown>): boolean {
+  if (schema.type === "integer") return true;
+  if (Array.isArray(schema.type) && schema.type.includes("integer") && !schema.type.includes("number")) return true;
+  return typeof schema.multipleOf === "number" && Number.isInteger(schema.multipleOf) && schema.multipleOf !== 0;
+}
+
+function arrayContainsDisjointFromItems(schema: Record<string, unknown>): boolean {
+  if (!("contains" in schema)) return false;
+  const minContains = typeof schema.minContains === "number" ? schema.minContains : 1;
+  if (minContains <= 0) return false;
+  const items = (schema.items ?? true) as Schema;
+  const contains = schema.contains as Schema;
+  if (isRecord(contains) && "const" in contains) {
+    return isValidAgainst(items, contains.const, detectDialect(schema)) === false;
+  }
+  const itemTypes = typeSet(isRecord(items) ? items.type : undefined);
+  const containsTypes = typeSet(isRecord(contains) ? contains.type : undefined);
+  if (!itemTypes || !containsTypes) return false;
+  return [...containsTypes].every((type) => !covers(itemTypes, type) && !(type === "number" && itemTypes.has("integer")));
+}
+
 function typeSet(value: unknown): Set<string> | null {
   if (typeof value === "string") return new Set([value]);
-  if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
-    return new Set(value);
-  }
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return new Set(value);
   return null;
 }
 
@@ -1380,14 +2455,18 @@ function formatTypes(types: Set<string>): string {
   return [...types].sort().join(" | ");
 }
 
+function valueSet(schema: Record<string, unknown>): unknown[] | null {
+  if ("const" in schema) return [schema.const];
+  if (Array.isArray(schema.enum)) return schema.enum;
+  return null;
+}
+
 function asArray(value: unknown): unknown[] | null {
   return Array.isArray(value) ? value : null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
+  if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   return {};
 }
 
@@ -1398,9 +2477,7 @@ function asStringArray(value: unknown): string[] {
 function asStringListMap(value: unknown): Record<string, string[]> | undefined {
   if (!isRecord(value)) return undefined;
   const mapped: Record<string, string[]> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    mapped[key] = asStringArray(entry);
-  }
+  for (const [key, entry] of Object.entries(value)) mapped[key] = asStringArray(entry);
   return mapped;
 }
 
@@ -1413,6 +2490,10 @@ function isObjectSchema(value: unknown): value is Record<string, unknown> {
 }
 
 function isSchema(value: unknown): value is Schema {
+  return typeof value === "boolean" || isRecord(value);
+}
+
+function isUsableSchema(value: unknown): value is Schema {
   return typeof value === "boolean" || isRecord(value);
 }
 
@@ -1431,29 +2512,4 @@ function escapePointer(value: string): string {
 
 function decodePointer(value: string): string {
   return value.replaceAll("~1", "/").replaceAll("~0", "~");
-}
-
-function numericBound(
-  schema: Record<string, unknown>,
-  inclusiveKey: string,
-  exclusiveKey: string,
-  kind: "min" | "max",
-): { value: number; exclusive: boolean; label: string } | undefined {
-  const exclusive = schema[exclusiveKey];
-  if (typeof exclusive === "number") {
-    return {
-      value: exclusive,
-      exclusive: true,
-      label: `${kind === "min" ? ">" : "<"} ${exclusive}`,
-    };
-  }
-  const inclusive = schema[inclusiveKey];
-  if (typeof inclusive === "number") {
-    return {
-      value: inclusive,
-      exclusive: false,
-      label: `${kind === "min" ? ">=" : "<="} ${inclusive}`,
-    };
-  }
-  return undefined;
 }

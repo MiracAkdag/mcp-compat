@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0
+
+- Breaking schema findings can carry a witness payload. An independent Ajv oracle (`ajv`, `ajv-formats`) certifies it. Certified payloads print as `witness (certified)`. Uncertified payloads print as `witness` with `proof: heuristic` or `unproven`.
+- Formal containment soundness:
+  - Open `additionalProperties` → schema is `ADDITIONAL_PROPERTIES_NARROWED`. Open `unevaluatedProperties` → schema is `UNEVALUATED_PROPERTIES_NARROWED`.
+  - `minimum` and `exclusiveMinimum` are one effective lower bound. `{exclusiveMinimum:0}` → `{exclusiveMinimum:0, minimum:10}` is breaking on input.
+  - `oneOf` uses exact-one semantics. Overlap after a widened branch is `ONE_OF_OVERLAP`, not `anyOf`.
+  - `$dynamicRef` resolves a static `$defs` / `$dynamicAnchor` fallback when possible. `$ref` siblings are merged with the inlined target.
+  - Output is covariant: tightening type, enum, or bounds is a stronger guarantee (`compatible`). Widening stays `review`. A lost required field or an opened closed object stays breaking.
+  - `enum` with one value is equivalent to `const`.
+- `execution.taskSupport` moving to `required` is `TASK_SUPPORT_REQUIRED`. Other `taskSupport` moves are `TASK_SUPPORT_CHANGED` (`review`). Tool `_meta` changes are `TOOL_META_CHANGED` (`review`).
+- Closed completeness ledger (`COMPLETENESS_LEDGER`). CLI: `ledger` and `explain <RULE_ID>`.
+- CLI flags after the first `--` are server argv and are never parsed as checker flags. Unknown flags fail closed.
+- `--against <ref[:path]>` loads a baseline from git without touching the working tree. Action input `base-ref` forwards it.
+- `--policy mcp-compat.policy.json` applies waivers with owner, expiry, and optional ADR. Expired waivers emit `WAIVER_EXPIRED` and fail closed.
+- Lockfile hash verification: mismatch is `LOCKFILE_HASH_MISMATCH` (`review`). `--strict-hash` exits 2.
+- Capture context findings: `PROTOCOL_ERA_CHANGED`, `CAPABILITIES_CHANGED`, `INSTRUCTIONS_CHANGED`, `CACHE_CONTRACT_CHANGED`.
+- HTTP SSRF checks refuse IPv4-mapped blocked addresses, IPv6 link-local `fe80::/10`, AWS IPv6 IMDS `fd00:ec2::254`, hostname aliases `metadata.google.internal` / `metadata` / `instance-data`, and DNS answers in that set. The client does not pin the later TCP connection to the inspected address.
+- Launch-profile argv is stored through `redactArgv`. Child environments do not inherit `NODE_PATH`. Stdio teardown uses a process group on Unix and `taskkill /T` on Windows.
+- GitHub Action runs the committed self-contained `dist/cli.js` with no `npm ci` and no npm registry contact when that file is present. Inputs include `base-ref`, `policy`, `sarif-file`, `env-allow`, `header-env`, `strict-hash`, and optional sticky PR comments (`comment: true`).
+- `behavior` requires both `content[]` and `structuredContent` when `outputSchema` is declared. Codes: `BEHAVIOR_STRUCTURED_CONTENT_MISSING`, `BEHAVIOR_CONTENT_MISSING`, `BEHAVIOR_CONTENT_MISMATCH`.
+- Published JSON Schemas: `schemas/lockfile.v1.schema.json`, `schemas/policy.v1.schema.json`, `schemas/report.v1.schema.json`.
+- Added `SECURITY.md`, `CONTRIBUTING.md`, and `CODE_OF_CONDUCT.md`.
+
+### Correction: GitHub Action install
+
+Earlier changelog entries for 0.3.1 and 0.3.2 said the tagged Action built `dist/cli.js` from the checkout, and 0.3.2 added a GitHub-package fallback. Those Action versions ran `npm ci && npm run build` (or equivalent install) on the runner. v0.5.0 runs the committed self-contained bundle and does not contact the npm registry when `dist/cli.js` is present in the Action checkout.
+
 ## 0.4.0
 
 - `oneOf` branches are compared pairwise when the branch counts match. A required field added inside a `oneOf` branch is breaking for callers. A required output field dropped inside a `oneOf` branch fails default CI.

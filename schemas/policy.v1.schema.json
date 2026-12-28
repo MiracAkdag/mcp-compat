@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MiracAkdag/mcp-compat/schemas/policy.v1.schema.json",
+  "title": "mcp-compat.policy.json v1",
+  "description": "Policy file for mcp-catalog-compat waivers and CI defaults.",
+  "type": "object",
+  "required": ["version"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "failOn": {
+      "type": "string",
+      "enum": ["breaking", "review", "never"]
+    },
+    "reportDescriptions": { "type": "boolean" },
+    "waivers": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/waiver" }
+    }
+  },
+  "$defs": {
+    "waiver": {
+      "type": "object",
+      "required": ["rule", "owner", "expires", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "not": { "const": "*" },
+          "description": "Stable rule id. A bare * is forbidden so a waiver cannot silence every finding."
+        },
+        "tool": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "path": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "owner": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "expires": {
+          "type": "string",
+          "minLength": 1,
+          "anyOf": [
+            { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+            {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+            }
+          ],
+          "description": "ISO date (YYYY-MM-DD) or a full ISO timestamp with timezone."
+        },
+        "reason": { "type": "string", "minLength": 1, "pattern": "\\S" },
+        "adr": { "type": "string", "minLength": 1, "pattern": "\\S" }
+      }
+    }
+  }
+}

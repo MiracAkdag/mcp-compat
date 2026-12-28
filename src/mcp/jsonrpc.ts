@@ -37,11 +37,57 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+export function jsonRpcIdsEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!isJsonRpcId(left) || !isJsonRpcId(right)) return false;
+  return String(left) === String(right);
+}
+
 export function parseJsonRpc(value: unknown): JsonRpcMessage {
   if (!isRecord(value) || value.jsonrpc !== "2.0") {
     throw new CaptureError("Server sent a message that is not JSON-RPC 2.0.");
   }
-  return value as unknown as JsonRpcMessage;
+
+  const hasId = Object.prototype.hasOwnProperty.call(value, "id");
+  const hasMethod = typeof value.method === "string" && value.method.length > 0;
+  const hasResult = Object.prototype.hasOwnProperty.call(value, "result");
+  const hasError = Object.prototype.hasOwnProperty.call(value, "error");
+
+  if (hasResult && hasError) {
+    throw new CaptureError("Server sent a JSON-RPC message with both result and error.");
+  }
+  if (hasId && !isJsonRpcIdOrNull(value.id)) {
+    throw new CaptureError("Server sent a JSON-RPC id that is not a string, number, or null.");
+  }
+
+  if (hasMethod) {
+    if (hasResult || hasError) {
+      throw new CaptureError("Server sent a JSON-RPC message that mixes a method with a result or error.");
+    }
+    if (hasId && (value.id === null || !isJsonRpcId(value.id))) {
+      throw new CaptureError("Server sent a JSON-RPC request id that is not a string or number.");
+    }
+    return value as unknown as JsonRpcMessage;
+  }
+
+  if (hasResult) {
+    if (!hasId || !isJsonRpcId(value.id)) {
+      throw new CaptureError("Server sent a JSON-RPC result without a string or number id.");
+    }
+    return value as unknown as JsonRpcMessage;
+  }
+
+  if (hasError) {
+    if (!hasId || !isJsonRpcIdOrNull(value.id)) {
+      throw new CaptureError("Server sent a JSON-RPC error without a valid id.");
+    }
+    if (!isRecord(value.error) || typeof value.error.code !== "number" || typeof value.error.message !== "string") {
+      throw new CaptureError("Server returned a malformed JSON-RPC error.");
+    }
+    return value as unknown as JsonRpcMessage;
+  }
+
+  throw new CaptureError("Server sent a JSON-RPC message that is not a request, notification, result, or error.");
 }
 
 export function isResponse(message: JsonRpcMessage): message is JsonRpcSuccess | JsonRpcFailure {
@@ -63,4 +109,12 @@ export function isSuccess(message: JsonRpcMessage): message is JsonRpcSuccess {
 export function supportedVersionsFromError(error: JsonRpcFailure["error"]): string[] {
   if (!isRecord(error.data) || !Array.isArray(error.data.supported)) return [];
   return error.data.supported.filter((item): item is string => typeof item === "string");
+}
+
+function isJsonRpcId(value: unknown): value is JsonRpcId {
+  return typeof value === "string" || typeof value === "number";
+}
+
+function isJsonRpcIdOrNull(value: unknown): value is JsonRpcId | null {
+  return value === null || isJsonRpcId(value);
 }

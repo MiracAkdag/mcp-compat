@@ -21,7 +21,18 @@ const PROPERTY_KEYS = new Set([
   "default",
   "examples",
   "$comment",
+  "minLength",
+  "minimum",
+  "exclusiveMinimum",
+  "format",
 ]);
+const FORMAT_LITERALS: Record<string, string> = {
+  email: "user@example.com",
+  uri: "https://example.com/",
+  date: "2020-01-01",
+  "date-time": "2020-01-01T00:00:00Z",
+  uuid: "00000000-0000-4000-8000-000000000000",
+};
 
 export type ArgGeneration =
   | { ok: true; value: Record<string, unknown> }
@@ -37,8 +48,8 @@ export function generateMinimalArgs(schema: Schema | undefined): ArgGeneration {
   if (hasComposition(schema)) {
     return fail("inputSchema uses anyOf, $ref, or other composition, so arguments are not generated.");
   }
-  if (!isClosedObject(schema)) {
-    return fail("Minimal arguments are generated only for a closed object inputSchema.");
+  if (!isGeneratableObject(schema)) {
+    return fail("Minimal arguments are generated only for an object inputSchema.");
   }
 
   const required = requiredNames(schema);
@@ -66,9 +77,15 @@ export function requiredPropertyNames(schema: Schema | undefined): string[] {
   return required.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
 
-function isClosedObject(schema: Record<string, unknown>): boolean {
+function isGeneratableObject(schema: Record<string, unknown>): boolean {
   if (!isObjectType(schema.type)) return false;
-  if (schema.additionalProperties !== false) return false;
+  if (
+    schema.additionalProperties !== undefined &&
+    schema.additionalProperties !== true &&
+    schema.additionalProperties !== false
+  ) {
+    return false;
+  }
   for (const key of Object.keys(schema)) {
     if (!OBJECT_KEYS.has(key)) return false;
   }
@@ -113,8 +130,8 @@ function generateProperty(
     if (!isJsonPrimitive(schema.const)) {
       return fail(`Required property "${name}" has a non-primitive const.`);
     }
-    if (!valueMatchesType(schema.const, schema.type)) {
-      return fail(`Required property "${name}" const does not match its declared type.`);
+    if (!valueMatchesType(schema.const, schema.type) || !valueSatisfiesConstraints(schema.const, schema)) {
+      return fail(`Required property "${name}" const does not match its declared type or constraints.`);
     }
     return { ok: true, value: schema.const };
   }
@@ -123,20 +140,102 @@ function generateProperty(
     if (!Array.isArray(schema.enum) || schema.enum.length === 0) {
       return fail(`Required property "${name}" enum is empty or invalid.`);
     }
-    const first = schema.enum[0];
-    if (!isJsonPrimitive(first) || !valueMatchesType(first, schema.type)) {
+    const match = schema.enum.find(
+      (item) => isJsonPrimitive(item) && valueMatchesType(item, schema.type) && valueSatisfiesConstraints(item, schema),
+    );
+    if (match === undefined) {
       return fail(`Required property "${name}" enum has no proven primitive value.`);
     }
-    return { ok: true, value: first };
+    return { ok: true, value: match };
   }
 
   const type = schema.type;
-  if (type === "string") return { ok: true, value: "mcp-compat" };
-  if (type === "number" || type === "integer") return { ok: true, value: 1 };
+  if (type === "string" || (type === undefined && typeof schema.format === "string")) {
+    const generated = generateString(schema);
+    if (generated === undefined) {
+      return fail(`Required property "${name}" string constraints cannot be satisfied with a proven value.`);
+    }
+    return { ok: true, value: generated };
+  }
+  if (type === "number" || type === "integer") {
+    const generated = generateNumber(schema, type === "integer");
+    if (generated === undefined) {
+      return fail(`Required property "${name}" numeric constraints cannot be satisfied with a proven value.`);
+    }
+    return { ok: true, value: generated };
+  }
   if (type === "boolean") return { ok: true, value: true };
   return fail(
     `Required property "${name}" must be string, number, integer, boolean, enum, or const.`,
   );
+}
+
+function generateString(schema: Record<string, unknown>): string | undefined {
+  let value = "mcp-compat";
+  if (schema.format !== undefined) {
+    if (typeof schema.format !== "string" || FORMAT_LITERALS[schema.format] === undefined) return undefined;
+    value = FORMAT_LITERALS[schema.format]!;
+  }
+  if (schema.minLength !== undefined) {
+    if (typeof schema.minLength !== "number" || !Number.isInteger(schema.minLength) || schema.minLength < 0) {
+      return undefined;
+    }
+    if (value.length < schema.minLength) {
+      if (schema.format !== undefined) return undefined;
+      value = value.padEnd(schema.minLength, "x");
+    }
+  }
+  if (!valueSatisfiesConstraints(value, schema)) return undefined;
+  return value;
+}
+
+function generateNumber(schema: Record<string, unknown>, integer: boolean): number | undefined {
+  let value = 1;
+  if (typeof schema.minimum === "number" && Number.isFinite(schema.minimum)) {
+    value = Math.max(value, integer ? Math.ceil(schema.minimum) : schema.minimum);
+  }
+  if (typeof schema.exclusiveMinimum === "number" && Number.isFinite(schema.exclusiveMinimum)) {
+    const next = integer ? Math.floor(schema.exclusiveMinimum) + 1 : exclusiveNext(schema.exclusiveMinimum);
+    value = Math.max(value, next);
+  }
+  if (integer && !Number.isInteger(value)) value = Math.ceil(value);
+  if (!Number.isFinite(value) || !valueSatisfiesConstraints(value, schema)) return undefined;
+  return value;
+}
+
+function exclusiveNext(bound: number): number {
+  const candidate = bound + 1;
+  return candidate > bound ? candidate : bound + Number.EPSILON;
+}
+
+function valueSatisfiesConstraints(value: unknown, schema: Record<string, unknown>): boolean {
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) return false;
+    if (typeof schema.format === "string" && !formatMatches(schema.format, value)) return false;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    if (typeof schema.minimum === "number" && value < schema.minimum) return false;
+    if (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) return false;
+  }
+  return true;
+}
+
+function formatMatches(format: string, value: string): boolean {
+  if (format === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  if (format === "uri") {
+    try {
+      const url = new URL(value);
+      return url.protocol.length > 1;
+    } catch {
+      return false;
+    }
+  }
+  if (format === "date") return /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (format === "date-time") return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value);
+  if (format === "uuid") {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  }
+  return false;
 }
 
 function hasComposition(schema: Record<string, unknown>): boolean {

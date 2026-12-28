@@ -2,6 +2,7 @@ name: MCP catalog compat
 description: >
   Fail a pull request when yesterday's MCP clients cannot call today's tools.
   Lists tools/list only. Never calls tools. Never rewrites the baseline.
+  Runs the committed self-contained dist/cli.js with no npm registry contact.
 author: MiracAkdag
 branding:
   icon: check-circle
@@ -16,6 +17,12 @@ inputs:
     description: Stdio MCP server command. Passed to check after --. Mutually exclusive with url.
     required: false
     default: ""
+  command-args:
+    description: >
+      Optional JSON array of argv tokens for the stdio server. Use this when paths
+      or arguments contain spaces or quotes. When set, replaces command.
+    required: false
+    default: ""
   url:
     description: Streamable HTTP MCP URL. Mutually exclusive with command.
     required: false
@@ -25,41 +32,102 @@ inputs:
     required: false
     default: breaking
   working-directory:
-    description: Directory that contains the baseline and, for stdio, the server files.
+    description: Directory that contains the baseline and, for stdio, the server files. Must stay inside GITHUB_WORKSPACE.
     required: false
     default: "."
-  version:
-    description: GitHub fallback version if this Action checkout cannot build dist/cli.js. Prefer the Action tag itself.
+  base-ref:
+    description: >
+      Optional git ref (for example origin/main or the pull request base SHA).
+      When set, passed as --against so the check compares against that ref's
+      committed baseline instead of a pull-request-edited lockfile.
     required: false
-    default: "0.4.0"
+    default: ""
+  policy:
+    description: Optional path to mcp-compat.policy.json. Passed as --policy when set.
+    required: false
+    default: ""
+  result-json:
+    description: Optional path to write the JSON report from the single check invocation.
+    required: false
+    default: ""
+  sarif-file:
+    description: >
+      Optional path to write SARIF 2.1.0. Converted from the JSON report in-process
+      so the MCP server is started only once.
+    required: false
+    default: ""
+  env-allow:
+    description: >
+      Optional comma-separated environment variable names passed as --env NAME
+      so an authenticated stdio server can read secrets from the job environment
+      without putting those values in argv.
+    required: false
+    default: ""
+  header-env:
+    description: >
+      Optional comma-separated Header-Name=ENV_VAR specs. Each defined variable is
+      passed as --header. Header values are never logged. Do not put secrets in
+      this input.
+    required: false
+    default: ""
+  strict-hash:
+    description: Pass --strict-hash when true. Default false until the matching CLI flag is required.
+    required: false
+    default: "false"
+  comment:
+    description: >
+      Write a sticky pull request comment when true. Requires github-token.
+      Default false so an untrusted pull-request server does not sit next to a
+      live GITHUB_TOKEN unless comments were explicitly enabled.
+    required: false
+    default: "false"
+  version:
+    description: >
+      GitHub fallback version if dist/cli.js is absent from this Action checkout.
+      Prefer a release tag or commit SHA. Floating refs such as main or latest
+      are refused.
+    required: false
+    default: "0.5.0"
   github-token:
     description: >
-      Token for a pull request comment on same-repository PRs.
-      Fork PRs never receive a write comment. Leave the default.
+      Token for a sticky pull request comment on same-repository PRs.
+      Forwarded only when comment is true. Fork PRs never receive a write comment.
     required: false
     default: ${{ github.token }}
+
+outputs:
+  result-json:
+    description: Path written to result-json when that input is set.
+    value: ${{ steps.check.outputs.result-json }}
 
 runs:
   using: composite
   steps:
     - name: Setup Node 24
+      # Pin this action to a full commit SHA in consuming workflows.
+      # Major tags such as v4 can move; a SHA pin is the supply-chain default.
       uses: actions/setup-node@v4
       with:
         node-version: "24"
-    - name: Build mcp-catalog-compat
-      shell: bash
-      working-directory: ${{ github.action_path }}
-      run: |
-        npm ci
-        npm run build
     - name: Check MCP catalog compatibility
+      id: check
       shell: bash
-      working-directory: ${{ inputs.working-directory }}
+      working-directory: ${{ github.workspace }}
       env:
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_COMMAND_ARGS: ${{ inputs.command-args }}
         INPUT_URL: ${{ inputs.url }}
         INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_POLICY: ${{ inputs.policy }}
+        INPUT_RESULT_JSON: ${{ inputs.result-json }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_ENV_ALLOW: ${{ inputs.env-allow }}
+        INPUT_HEADER_ENV: ${{ inputs.header-env }}
+        INPUT_STRICT_HASH: ${{ inputs.strict-hash }}
+        INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_VERSION: ${{ inputs.version }}
-        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GITHUB_TOKEN: ${{ inputs.comment == 'true' && inputs.github-token || '' }}
       run: node "${{ github.action_path }}/action/run.mjs"

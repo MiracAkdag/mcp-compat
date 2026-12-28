@@ -26,6 +26,7 @@ export interface JsonRpcFailure {
 }
 export type JsonRpcMessage = JsonRpcRequest | JsonRpcNotification | JsonRpcSuccess | JsonRpcFailure;
 export declare function isRecord(value: unknown): value is Record<string, unknown>;
+export declare function jsonRpcIdsEqual(left: unknown, right: unknown): boolean;
 export declare function parseJsonRpc(value: unknown): JsonRpcMessage;
 export declare function isResponse(message: JsonRpcMessage): message is JsonRpcSuccess | JsonRpcFailure;
 export declare function isRequest(message: JsonRpcMessage): message is JsonRpcRequest;

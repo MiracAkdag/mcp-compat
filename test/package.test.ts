@@ -8,9 +8,15 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 describe("published package manifest", () => {
   it("keeps npm 11 bin paths that survive publish normalization", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      version: string;
       bin: Record<string, string>;
       files: string[];
+      dependencies?: Record<string, string>;
+      scripts: Record<string, string>;
     };
+    expect(pkg.version).toBe("0.5.0");
+    expect(pkg.scripts.build).toBe("node scripts/build.mjs");
+    expect(pkg.dependencies ?? {}).toEqual({});
     expect(Object.keys(pkg.bin).sort()).toEqual(["mcp-catalog-compat", "mcp-compat"]);
     for (const [name, target] of Object.entries(pkg.bin)) {
       expect(target.startsWith("./"), `${name} bin must not start with ./`).toBe(false);
@@ -20,6 +26,6 @@ describe("published package manifest", () => {
       const source = readFileSync(join(root, target), "utf8");
       expect(source.startsWith("#!/usr/bin/env node"), `${target} must keep the node shebang`).toBe(true);
     }
-    expect(pkg.files).toEqual(expect.arrayContaining(["dist", "examples", "corpus"]));
+    expect(pkg.files).toEqual(expect.arrayContaining(["dist", "examples", "corpus", "schemas"]));
   });
 });

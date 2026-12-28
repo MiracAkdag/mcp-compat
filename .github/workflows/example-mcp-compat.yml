@@ -5,17 +5,23 @@
 # untrusted fork code with a write token and repository secrets.
 #
 # Capture the baseline locally, then commit it:
-#   npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
+#   npx --yes --package=github:MiracAkdag/mcp-compat#v0.5.0 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
 # CI runs `check` only. `check` starts the stdio command (or contacts `url`) and
 # lists tools. It never calls tools. It never runs `snapshot` or `update`.
 #
 # After copying:
 #   1. Delete the `if: ${{ false }}` guard so the job actually runs.
-#   2. Pin `uses:` to `v0.4.0` or a commit SHA of MiracAkdag/mcp-compat.
+#   2. Pin `uses:` to `v0.5.0` or, preferably, a full commit SHA of
+#      MiracAkdag/mcp-compat. Also pin actions/checkout and actions/setup-node
+#      to commit SHAs in the copied workflow.
 #   3. Set `command` for a stdio server, or `url` for Streamable HTTP.
 #   4. Keep `permissions.contents: read`. `pull-requests: write` is only for
-#      comments on same-repository PRs. Fork PRs get a job summary only, and
-#      they must not receive repository secrets.
+#      comments on same-repository PRs (`comment: true`). Fork PRs get a job
+#      summary only, and they must not receive repository secrets.
+#   5. To compare against the base branch's committed baseline instead of a
+#      pull-request-edited lockfile, set `base-ref` to
+#      `${{ github.event.pull_request.base.sha }}` and check out with
+#      `fetch-depth: 0` so that SHA is present.
 #
 # This copy lives in the action repository as documentation. The `if: false`
 # guard keeps it off mcp-compat CI; `.github/workflows/ci.yml` is the required check.
@@ -35,20 +41,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - uses: MiracAkdag/mcp-compat@v0.4.0
+      - uses: MiracAkdag/mcp-compat@v0.5.0
         with:
           baseline: mcp-tools.json
           command: node server.js
           fail-on: breaking
-          version: 0.4.0
+          version: 0.5.0
           working-directory: .
+          base-ref: ${{ github.event.pull_request.base.sha }}
       # Streamable HTTP instead of stdio:
       # - run: node server.js &
-      # - uses: MiracAkdag/mcp-compat@v0.4.0
+      # - uses: MiracAkdag/mcp-compat@v0.5.0
       #   with:
       #     baseline: mcp-tools.json
       #     url: http://127.0.0.1:3000/mcp
       #     fail-on: breaking
+      #     base-ref: ${{ github.event.pull_request.base.sha }}

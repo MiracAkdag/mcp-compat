@@ -9,6 +9,8 @@ export interface Lockfile {
         name: string;
         version?: string;
     };
+    capabilities?: Record<string, unknown>;
+    instructions?: string;
     pagination: {
         pages: number;
         complete: true;
@@ -19,6 +21,20 @@ export interface Lockfile {
     tools: ToolDef[];
     hash: string;
 }
+export interface CaptureContextFields {
+    launch?: LaunchProfile;
+    auth?: AuthContext;
+    era?: "modern" | "legacy";
+    protocolVersion?: string;
+    capabilities?: Record<string, unknown>;
+    instructions?: string;
+    cache?: CatalogCache;
+}
+export interface LockfileHashCheck {
+    ok: boolean;
+    expected?: string;
+    actual: string;
+}
 export declare function hashCatalogFields(catalog: {
     protocolVersion: string;
     era: "modern" | "legacy";
@@ -28,13 +44,17 @@ export declare function hashCatalogFields(catalog: {
     };
     tools: ToolDef[];
 }): string;
+export declare function verifyLockfileHash(loaded: {
+    protocolVersion?: string;
+    era?: "modern" | "legacy";
+    serverInfo?: {
+        name: string;
+        version?: string;
+    };
+    tools: ToolDef[];
+    hash?: string;
+}): LockfileHashCheck;
 export declare function toLockfile(catalog: CapturedCatalog): Lockfile;
-export declare function compareCaptureContext(baseline: {
-    launch?: LaunchProfile;
-    auth?: AuthContext;
-}, candidate: {
-    launch?: LaunchProfile;
-    auth?: AuthContext;
-}): Finding[];
+export declare function compareCaptureContext(baseline: CaptureContextFields, candidate: CaptureContextFields): Finding[];
 export declare function serializeLockfile(catalog: CapturedCatalog): string;
 export declare function writeLockfile(path: string, catalog: CapturedCatalog): void;

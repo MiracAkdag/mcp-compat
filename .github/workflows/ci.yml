@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:
@@ -20,6 +23,14 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - name: Action runner tests
+        run: npx vitest run test/action.test.ts
+      - name: Committed dist matches source
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        shell: bash
+        run: |
+          npm run build
+          git diff --exit-code dist/
       - run: node dist/cli.js demo
       - name: Packed CLI runs from a clean directory
         shell: bash
@@ -93,8 +104,15 @@ jobs:
           fi
 
   github-npx:
+    # Push only. On pull_request, GITHUB_SHA is often a GitHub-created merge
+    # commit that `github:repo#sha` may not fetch. This job installs
+    # github:${{ github.repository }}#${{ github.sha }} and never uses
+    # pull_request_target. Pull requests already run npm run check and the
+    # Action job in this workflow.
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -121,7 +139,12 @@ jobs:
           fi
 
   action:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: ./
@@ -135,7 +158,8 @@ jobs:
           INPUT_BASELINE: examples/demo/mcp-tools.json
           INPUT_COMMAND: node examples/demo/server-b.mjs
           INPUT_FAIL_ON: breaking
-          INPUT_VERSION: "0.4.0"
+          INPUT_VERSION: "0.5.0"
+          INPUT_COMMENT: "false"
           GITHUB_ACTION_PATH: ${{ github.workspace }}
         run: |
           set +e
@@ -144,5 +168,23 @@ jobs:
           set -e
           if [ "$status" -ne 1 ]; then
             echo "expected breaking Action check to exit 1, got $status"
+            exit 1
+          fi
+      - name: Missing baseline must fail closed
+        shell: bash
+        env:
+          INPUT_BASELINE: examples/demo/does-not-exist.json
+          INPUT_COMMAND: node examples/demo/server-a.mjs
+          INPUT_FAIL_ON: breaking
+          INPUT_VERSION: "0.5.0"
+          INPUT_COMMENT: "false"
+          GITHUB_ACTION_PATH: ${{ github.workspace }}
+        run: |
+          set +e
+          node action/run.mjs
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "expected missing baseline to exit 2, got $status"
             exit 1
           fi

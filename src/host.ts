@@ -218,8 +218,31 @@ function sanitizeClaudeServerKey(serverKey: string): string {
   return serverKey.replaceAll(/[^A-Za-z0-9_-]/g, "_");
 }
 
+/** Shallow-copy a tool and replace its host-visible name. Schemas stay unchanged. */
 function copyTool(tool: ToolDef, name: string): ToolDef {
   return { ...tool, name };
+}
+
+/**
+ * Split host findings so identical baseline drops are not reported twice.
+ * Baseline-only findings stay tagged to the baseline catalog; candidate-only
+ * findings stay tagged to the candidate.
+ */
+export function diffHostCatalogFindings(
+  baseline: AssembleHostCatalogResult,
+  candidate: AssembleHostCatalogResult,
+): { baselineOnly: Finding[]; candidateOnly: Finding[]; shared: Finding[] } {
+  const baselineKeys = new Set(baseline.findings.map(hostFindingKey));
+  const candidateKeys = new Set(candidate.findings.map(hostFindingKey));
+  return {
+    baselineOnly: baseline.findings.filter((finding) => !candidateKeys.has(hostFindingKey(finding))),
+    candidateOnly: candidate.findings.filter((finding) => !baselineKeys.has(hostFindingKey(finding))),
+    shared: baseline.findings.filter((finding) => candidateKeys.has(hostFindingKey(finding))),
+  };
+}
+
+function hostFindingKey(finding: Finding): string {
+  return `${finding.code}\0${finding.tool ?? ""}\0${finding.path}\0${finding.message}`;
 }
 
 function sanitizerSchemaPath(tool: ToolDef): string | undefined {
@@ -237,7 +260,11 @@ function valueHasRefOrDefs(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(valueHasRefOrDefs);
   const record = value as Record<string, unknown>;
-  if (Object.prototype.hasOwnProperty.call(record, "$ref") || Object.prototype.hasOwnProperty.call(record, "$defs")) {
+  if (
+    Object.prototype.hasOwnProperty.call(record, "$ref") ||
+    Object.prototype.hasOwnProperty.call(record, "$defs") ||
+    Object.prototype.hasOwnProperty.call(record, "definitions")
+  ) {
     return true;
   }
   return Object.values(record).some(valueHasRefOrDefs);
@@ -254,8 +281,8 @@ function sanitizerFinding(
     code: "HOST_SANITIZER_UNPROVEN",
     tool: originalName,
     path,
-    message: `Tool "${assembledName}" on host "${host}" has $ref or $defs. This checker does not rewrite schemas and cannot prove whether the host strips those keywords.`,
-    fix: "Inline $defs/$ref on the server, or review the schema the named host actually presents.",
+    message: `Tool "${assembledName}" on host "${host}" has $ref, $defs, or definitions. This checker does not rewrite schemas and cannot prove whether the host strips those keywords.`,
+    fix: "Inline $defs/$ref/definitions on the server, or review the schema the named host actually presents.",
   };
 }
 

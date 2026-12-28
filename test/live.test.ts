@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli.js";
 import { HTTP_BODY_LIMIT_BYTES } from "../src/mcp/errors.js";
-import { buildChildEnv, resolveExecutable, resolveSpawn } from "../src/mcp/spawn.js";
+import { assertHttpUrl } from "../src/mcp/http.js";
+import { StdioTransport } from "../src/mcp/stdio.js";
+import { buildChildEnv, redactArgv, resolveExecutable, resolveSpawn } from "../src/mcp/spawn.js";
 import { compareTools } from "../src/compat/tools.js";
 import { loadToolsFile } from "../src/load.js";
 import { captureCatalog, writeCatalog } from "../src/snapshot.js";
@@ -196,6 +198,95 @@ describe("live catalog capture", () => {
     }
   });
 
+  it("does not inherit NODE_PATH unless it is passed explicitly", () => {
+    const previous = process.env.NODE_PATH;
+    process.env.NODE_PATH = "/tmp/parent-modules";
+    try {
+      const env = buildChildEnv({});
+      expect(env.NODE_PATH).toBeUndefined();
+      expect(env.node_path).toBeUndefined();
+      const extras = buildChildEnv({ NODE_PATH: "/explicit/modules" });
+      expect(extras.NODE_PATH).toBe("/explicit/modules");
+    } finally {
+      if (previous === undefined) delete process.env.NODE_PATH;
+      else process.env.NODE_PATH = previous;
+    }
+  });
+
+  it("blocks metadata, mapped IPv6, link-local, and cloud aliases", () => {
+    const blocked = [
+      "http://[::ffff:169.254.169.254]/mcp",
+      "http://[::ffff:a9fe:a9fe]/mcp",
+      "http://[fd00:ec2::254]/mcp",
+      "http://[fe80::1]/mcp",
+      "http://100.100.100.200/mcp",
+      "http://instance-data/mcp",
+      "http://metadata/mcp",
+      "http://0.0.0.0/mcp",
+    ];
+    for (const url of blocked) {
+      expect(() => assertHttpUrl(url), url).toThrow(/Refusing to contact/);
+    }
+    expect(assertHttpUrl("http://127.0.0.1:9/mcp").hostname).toMatch(/127\.0\.0\.1/);
+    for (const url of [
+      "http://[::ffff:0:169.254.169.254]/mcp",
+      "http://[64:ff9b::169.254.169.254]/mcp",
+      "http://[::a9fe:a9fe]/mcp",
+    ]) {
+      expect(() => assertHttpUrl(url), url).toThrow(/Refusing to contact/);
+    }
+    expect(assertHttpUrl("http://[::1]/mcp").hostname).toMatch(/::1/);
+  });
+
+  it("redacts secrets from argv, including flags and URL credentials", () => {
+    expect(redactArgv(["--api-key=secret"])).toEqual(["--api-key=[redacted]"]);
+    expect(redactArgv(["--token", "secret"])).toEqual(["--token", "[redacted]"]);
+    expect(redactArgv(["-k", "live-secret"])).toEqual(["-k", "[redacted]"]);
+    expect(redactArgv(["-k=live-secret"])).toEqual(["-k=[redacted]"]);
+    expect(redactArgv(["API_KEY=live-secret"])).toEqual(["API_KEY=[redacted]"]);
+    expect(redactArgv(["--port", "3000", "server.js", "--format", "json"])).toEqual([
+      "--port",
+      "3000",
+      "server.js",
+      "--format",
+      "json",
+    ]);
+    const [redactedUrl] = redactArgv(["https://user:pass@example.com/mcp?access_token=abc&api_key=xyz"]);
+    expect(redactedUrl).toBeDefined();
+    expect(redactedUrl).not.toContain("user:pass");
+    expect(redactedUrl).not.toContain("access_token=abc");
+    expect(redactedUrl).not.toContain("api_key=xyz");
+    expect(decodeURIComponent(redactedUrl ?? "")).toMatch(/redacted/);
+    const [redactedPathUrl] = redactArgv([
+      "https://user:pass@example.com/v1/token/live-secret/mcp?password=abc&secret=xyz",
+    ]);
+    expect(redactedPathUrl).toBeDefined();
+    expect(redactedPathUrl).not.toContain("user:pass");
+    expect(redactedPathUrl).not.toContain("live-secret");
+    expect(redactedPathUrl).not.toContain("password=abc");
+    expect(redactedPathUrl).not.toContain("secret=xyz");
+    expect(decodeURIComponent(redactedPathUrl ?? "")).toMatch(/redacted/);
+  });
+
+  it("rejects modern tools/list when resultType is input_required", async () => {
+    const server = await startInputRequiredHttp();
+    closers.push(server.close);
+    await expect(captureCatalog({ transport: "http", http: { url: server.url } })).rejects.toThrow(
+      /input_required/,
+    );
+  });
+
+  it("force-kills a hung stdio server without throwing on EPIPE", async () => {
+    const transport = new StdioTransport({
+      command: process.execPath,
+      args: [fixture("hang-stdio.mjs")],
+    });
+    await expect(transport.close()).resolves.toBeUndefined();
+    await expect(
+      transport.request({ jsonrpc: "2.0", id: 1, method: "server/discover" }, 50),
+    ).rejects.toThrow(/Capture closed|ended before|Cannot start|Timed out/);
+  });
+
   it("fails when an HTTP response body exceeds the size limit", async () => {
     const server = await startOversizedHttp();
     closers.push(server.close);
@@ -246,6 +337,60 @@ describe("snapshot and check CLI", () => {
     expect(`${result.stdout}${result.stderr}`).not.toContain("super-secret-token");
   });
 });
+
+async function startInputRequiredHttp(): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk) => chunks.push(chunk as Buffer));
+    req.on("end", () => {
+      const message = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as {
+        id?: number;
+        method?: string;
+      };
+      if (message.method === "server/discover") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            result: {
+              resultType: "complete",
+              supportedVersions: ["2026-07-28"],
+              capabilities: { tools: {} },
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            resultType: "input_required",
+            tools: [{ name: "needs_input" }],
+          },
+        }),
+      );
+    });
+  });
+  return await new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("expected a TCP address");
+      }
+      resolve({
+        url: `http://127.0.0.1:${address.port}/mcp`,
+        close: () =>
+          new Promise((done, fail) => {
+            server.close((error) => (error ? fail(error) : done()));
+          }),
+      });
+    });
+  });
+}
 
 async function startOversizedHttp(): Promise<{ url: string; close: () => Promise<void> }> {
   const body = "x".repeat(HTTP_BODY_LIMIT_BYTES + 1);

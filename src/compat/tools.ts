@@ -11,8 +11,8 @@ export function compareTools(
 ): CompareResult {
   const reportDescriptions = options.reportDescriptions ?? true;
   const findings: Finding[] = [];
-  const oldMap = new Map(baseline.map((tool) => [tool.name, tool]));
-  const newMap = new Map(candidate.map((tool) => [tool.name, tool]));
+  const oldMap = indexTools(baseline, "baseline");
+  const newMap = indexTools(candidate, "candidate");
 
   for (const name of oldMap.keys()) {
     if (!newMap.has(name)) {
@@ -120,6 +120,17 @@ export function compareTools(
         message: `Annotations of "${name}" changed. Hosts may treat read-only or destructive hints differently.`,
       });
     }
+
+    compareTaskSupport(oldTool, newTool, name, findings);
+    if (!sameJson(oldTool._meta, newTool._meta)) {
+      findings.push({
+        severity: "review",
+        code: "TOOL_META_CHANGED",
+        tool: name,
+        path: `/tools/${name}/_meta`,
+        message: `Tool _meta of "${name}" changed. Hosts and intermediaries may key behavior off this metadata.`,
+      });
+    }
   }
 
   return {
@@ -127,6 +138,53 @@ export function compareTools(
     baselineTools: baseline.length,
     candidateTools: candidate.length,
   };
+}
+
+function indexTools(tools: ToolDef[], side: "baseline" | "candidate"): Map<string, ToolDef> {
+  const map = new Map<string, ToolDef>();
+  for (const tool of tools) {
+    if (map.has(tool.name)) {
+      throw new Error(`Duplicate tool name "${tool.name}" in the ${side} catalog.`);
+    }
+    map.set(tool.name, tool);
+  }
+  return map;
+}
+
+function compareTaskSupport(oldTool: ToolDef, newTool: ToolDef, name: string, findings: Finding[]): void {
+  const oldSupport = taskSupportOf(oldTool);
+  const newSupport = taskSupportOf(newTool);
+  if (normalizeTaskSupport(oldSupport) === normalizeTaskSupport(newSupport)) return;
+  if (normalizeTaskSupport(newSupport) === "required" && normalizeTaskSupport(oldSupport) !== "required") {
+    findings.push({
+      severity: "breaking",
+      code: "TASK_SUPPORT_REQUIRED",
+      tool: name,
+      path: `/tools/${name}/execution/taskSupport`,
+      message: `Tool "${name}" now requires task-based execution. Yesterday's non-task callers cannot invoke it.`,
+      fix: "Keep taskSupport optional or forbidden, or ship a new tool name.",
+    });
+    return;
+  }
+  findings.push({
+    severity: "review",
+    code: "TASK_SUPPORT_CHANGED",
+    tool: name,
+    path: `/tools/${name}/execution/taskSupport`,
+    message: `execution.taskSupport of "${name}" changed from ${oldSupport ?? "absent"} to ${newSupport ?? "absent"}.`,
+  });
+}
+
+function taskSupportOf(tool: ToolDef): string | undefined {
+  const execution = tool.execution;
+  if (!execution || typeof execution !== "object" || Array.isArray(execution)) return undefined;
+  const support = (execution as Record<string, unknown>).taskSupport;
+  return typeof support === "string" ? support : undefined;
+}
+
+function normalizeTaskSupport(value: string | undefined): "forbidden" | "optional" | "required" {
+  if (value === "optional" || value === "required") return value;
+  return "forbidden";
 }
 
 function sameJson(left: unknown, right: unknown): boolean {

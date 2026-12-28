@@ -70,7 +70,7 @@ body:
     attributes:
       label: Command you ran
       description: Use mcp-catalog-compat in public reproductions.
-      placeholder: npx --yes --package=github:MiracAkdag/mcp-compat#v0.4.0 mcp-catalog-compat compare baseline.json candidate.json
+      placeholder: npx --yes --package=github:MiracAkdag/mcp-compat#v0.5.0 mcp-catalog-compat compare baseline.json candidate.json
     validations:
       required: true
   - type: textarea

@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-12-26T23:54:54.220Z",
+  "capturedAt": "2026-12-28T00:35:49.153Z",
   "timeoutMs": 20000,
   "servers": [
     {
@@ -10,6 +10,8 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 18,
       "capturedAt": "2026-12-26T23:54:54.220Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -25,6 +27,8 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 9,
       "capturedAt": "2026-12-26T23:54:54.220Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -39,6 +43,8 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 23,
       "capturedAt": "2026-12-26T23:54:54.220Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -53,6 +59,8 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 2,
       "capturedAt": "2026-12-26T23:54:54.220Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -67,6 +75,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 25,
       "capturedAt": "2026-12-26T23:54:54.220Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -81,6 +91,8 @@
       "protocolVersion": "2025-11-25",
       "toolCount": 38,
       "capturedAt": "2026-12-26T23:54:54.220Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -95,6 +107,8 @@
       "protocolVersion": "2026-07-28",
       "toolCount": 1,
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -102,9 +116,213 @@
       ]
     },
     {
+      "name": "Cloudflare Documentation",
+      "version": "0.5.0",
+      "file": "http-cloudflare-docs.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 2,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://docs.mcp.cloudflare.com/mcp",
+      "serverInfo": {
+        "name": "docs-ai-search",
+        "version": "0.5.0"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://docs.mcp.cloudflare.com/mcp"
+      }
+    },
+    {
+      "name": "DeepWiki",
+      "version": "4.0.2",
+      "file": "http-deepwiki.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 3,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "serverInfo": {
+        "name": "DeepWiki",
+        "version": "4.0.2"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://mcp.deepwiki.com/mcp"
+      }
+    },
+    {
+      "name": "OpenAI Docs",
+      "version": "1.0.0",
+      "file": "http-openai-docs.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 5,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://developers.openai.com/mcp",
+      "serverInfo": {
+        "name": "openai-docs-mcp",
+        "version": "1.0.0"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://developers.openai.com/mcp"
+      }
+    },
+    {
+      "name": "Microsoft Learn",
+      "version": "1.0.0",
+      "file": "http-microsoft-learn.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 3,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://learn.microsoft.com/api/mcp",
+      "serverInfo": {
+        "name": "Microsoft Learn MCP Server",
+        "version": "1.0.0"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://learn.microsoft.com/api/mcp"
+      }
+    },
+    {
+      "name": "Astro Docs",
+      "version": "1.0.0",
+      "file": "http-astro-docs.json",
+      "era": "legacy",
+      "protocolVersion": "2025-06-18",
+      "toolCount": 1,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://mcp.docs.astro.build/mcp",
+      "serverInfo": {
+        "name": "Astro Docs server",
+        "version": "1.0.0"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://mcp.docs.astro.build/mcp"
+      }
+    },
+    {
+      "name": "GitMCP",
+      "version": "1.1.0",
+      "file": "http-gitmcp-docs.json",
+      "era": "legacy",
+      "protocolVersion": "2025-03-26",
+      "toolCount": 5,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://gitmcp.io/docs",
+      "serverInfo": {
+        "name": "GitMCP",
+        "version": "1.1.0"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://gitmcp.io/docs"
+      }
+    },
+    {
+      "name": "AWS Marketplace",
+      "version": "1.0.0",
+      "file": "http-aws-marketplace.json",
+      "era": "legacy",
+      "protocolVersion": "2025-06-18",
+      "toolCount": 6,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://marketplace-mcp.us-east-1.api.aws/mcp",
+      "serverInfo": {
+        "name": "AWS Marketplace - Agent mode",
+        "version": "1.0.0"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://marketplace-mcp.us-east-1.api.aws/mcp"
+      }
+    },
+    {
+      "name": "Context7",
+      "version": "4.9.20",
+      "file": "http-context7.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 2,
+      "capturedAt": "2026-12-28T00:17:36.837Z",
+      "transport": "http",
+      "url": "https://mcp.context7.com/mcp",
+      "serverInfo": {
+        "name": "Context7",
+        "version": "4.9.20"
+      },
+      "launch": {
+        "transport": "http",
+        "url": "https://mcp.context7.com/mcp"
+      }
+    },
+    {
+      "name": "mcp-server-time",
+      "package": "mcp-server-time",
+      "version": "2026.12.25",
+      "file": "python-mcp-server-time@2026.12.25.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 3,
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-time==2026.12.25",
+        "--local-timezone",
+        "UTC"
+      ]
+    },
+    {
+      "name": "mcp-server-fetch",
+      "package": "mcp-server-fetch",
+      "version": "2026.12.25",
+      "file": "python-mcp-server-fetch@2026.12.25.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 1,
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-fetch==2026.12.25"
+      ]
+    },
+    {
+      "name": "mcp-server-git",
+      "package": "mcp-server-git",
+      "version": "2026.12.25",
+      "file": "python-mcp-server-git@2026.12.25.json",
+      "era": "modern",
+      "protocolVersion": "2026-07-28",
+      "toolCount": 15,
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-git==2026.12.25"
+      ]
+    },
+    {
       "name": "@modelcontextprotocol/server-time",
       "version": "unpublished",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
@@ -116,12 +334,79 @@
       "name": "@modelcontextprotocol/server-git",
       "version": "unpublished",
       "capturedAt": "2026-12-27T08:20:00.000Z",
+      "transport": "stdio",
+      "language": "js/ts",
       "launch": [
         "npx",
         "-y",
         "@modelcontextprotocol/server-git"
       ],
       "skipped": "npm registry returned 404. The package is unpublished."
+    },
+    {
+      "name": "mcp-server-memory",
+      "package": "mcp-server-memory",
+      "version": "0.0.1",
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-memory==0.0.1"
+      ],
+      "skipped": "PyPI package is a reserved empty placeholder, not an official MCP memory server."
+    },
+    {
+      "name": "mcp-server-sqlite",
+      "package": "mcp-server-sqlite",
+      "version": "2025.4.25",
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-sqlite==2025.4.25"
+      ],
+      "skipped": "Archived official SQLite server. Unpinned uvx resolved mcp 2.x and crashed with AttributeError: 'Server' object has no attribute 'list_resources'. With --exclude-newer 2025-04-26T00:00:00Z the process started, then exited on the dual-era server/discover probe."
+    },
+    {
+      "name": "mcp-server-time",
+      "package": "mcp-server-time",
+      "version": "0.6.2",
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-time==0.6.2"
+      ],
+      "skipped": "Unpinned uvx resolved mcp 2.x and failed to import McpError. With --exclude-newer 2024-12-05T00:00:00Z the process started, then exited on the dual-era server/discover probe."
+    },
+    {
+      "name": "mcp-server-fetch",
+      "package": "mcp-server-fetch",
+      "version": "0.6.2",
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-fetch==0.6.2"
+      ],
+      "skipped": "Unpinned uvx resolved mcp 2.x and failed to import McpError. With --exclude-newer 2024-12-05T00:00:00Z the process started, then exited on the dual-era server/discover probe."
+    },
+    {
+      "name": "mcp-server-git",
+      "package": "mcp-server-git",
+      "version": "0.6.2",
+      "capturedAt": "2026-12-28T00:35:49.153Z",
+      "transport": "stdio",
+      "language": "python",
+      "launch": [
+        "uvx",
+        "mcp-server-git==0.6.2"
+      ],
+      "skipped": "Unpinned uvx resolved mcp 2.x and crashed with AttributeError: 'Server' object has no attribute 'list_tools'. With --exclude-newer 2024-12-05T00:00:00Z the process started, then exited on the dual-era server/discover probe."
     }
   ]
 }
