@@ -3,7 +3,7 @@
  * Emit library declarations, then bundle the CLI and library entry points so
  * published dist/cli.js and dist/index.js run without resolving node_modules.
  */
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,7 +70,9 @@ await esbuild.build({
   logLevel: "info",
 });
 
-ensureSingleCliShebang(join(dist, "cli.js"));
+const cliOut = join(dist, "cli.js");
+ensureSingleCliShebang(cliOut);
+if (process.platform !== "win32") chmodSync(cliOut, 0o755);
 removeStaleJs(dist);
 
 function ensureSingleCliShebang(path) {
