@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- Test setup in `test/setup.ts` clears `GITHUB_ACTIONS` and the other CI detection variables (`CI`, `TF_BUILD`, `JENKINS_URL`, `BUILDKITE`, `GITLAB_CI`, `CIRCLECI`). `snapshot --out` and `update` refuse to write when those variables are set, so leaving `GITHUB_ACTIONS=true` in the runner environment made the local-write tests fail on the tagged v0.5.0 CI run `52202190737`.
+- `replay <catalog> <traces>` checks recorded `tools/call` arguments against a saved catalog. It never starts a server and never executes a tool. Trace files follow `schemas/traces.v1.schema.json` (JSON array, `{ "traces": [...] }`, or JSONL). Outcomes are `ok`, `broken` (`TOOL_REMOVED`, `TASK_SUPPORT_REQUIRED`, `INVALID_ARGUMENTS`), or `unvalidated` (`SCHEMA_UNCOMPILABLE`). `--json` prints `mcp-catalog-compat.replay.v1`. Exit `1` when any call is broken or unvalidated.
+- Weekly corpus drift observatory: `scripts/drift-check.mjs` and `.github/workflows/corpus-drift.yml` re-check pinned public HTTP catalogs. The workflow never rewrites `corpus/`.
+- Two real 5-version consecutive-release chains under `corpus/chains/`: `mcp-server-git` (`2026.11.27` through `2026.12.25`) and `@playwright/mcp` (`0.0.84` through `0.0.88`).
+- Dual-strategy seeded Ajv differential fuzzer: 1,000 pairs (600 input + 400 output, 30 mixed-dialect), grammar samples plus adversarial boundary samples, with coverage reporting. Under that sample oracle this tree recorded 0 observed silent false negatives and 0 false witnesses. That check does not prove universal JSON Schema containment.
+- Output `additionalProperties: true` → schema is no longer a false break. Open extras becoming a schema stay `ADDITIONAL_PROPERTIES_NARROWED`; a tighter output guarantee is `compatible`.
+- First-screen `README.md` with live badges and `assets/demo.svg`.
+
 ## 0.5.0
 
 - Breaking schema findings can carry a witness payload. An independent Ajv oracle (`ajv`, `ajv-formats`) certifies it. Certified payloads print as `witness (certified)`. Uncertified payloads print as `witness` with `proof: heuristic` or `unproven`.

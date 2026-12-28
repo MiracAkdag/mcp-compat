@@ -13,12 +13,39 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 
 export const FUZZ_SEED = 0x5eed2026;
-export const INPUT_PAIR_COUNT = 320;
-export const OUTPUT_PAIR_COUNT = 220;
-export const MIXED_INPUT_PAIRS = 8;
-export const MIXED_OUTPUT_PAIRS = 8;
+export const INPUT_PAIR_COUNT = 600;
+export const OUTPUT_PAIR_COUNT = 400;
+export const MIXED_INPUT_PAIRS = 18;
+export const MIXED_OUTPUT_PAIRS = 12;
+export const MIXED_PAIR_COUNT = MIXED_INPUT_PAIRS + MIXED_OUTPUT_PAIRS;
 export const PAIR_COUNT = INPUT_PAIR_COUNT + OUTPUT_PAIR_COUNT;
 export const SAMPLES_PER_PAIR = 80;
+export const SAMPLE_ORACLE_NOTE =
+  "Sample-oracle check; does not prove universal JSON Schema containment.";
+
+/** Fixed adversarial catalog required by the second instance generator. */
+export const ADVERSARIAL_CATALOG = [
+  null,
+  "",
+  "a",
+  "ab",
+  "abc",
+  -1,
+  0,
+  0.5,
+  1,
+  2,
+  10,
+  true,
+  [],
+  [""],
+  ["", ""],
+  {},
+  { __extra: 1 },
+  { a: "" },
+  { id: "red" },
+  { id: "red", name: "a" },
+];
 
 const DRAFT_07 = "http://json-schema.org/draft-07/schema#";
 const DRAFT_2020 = "https://json-schema.org/draft/2020-12/schema";
@@ -697,6 +724,245 @@ export function generateFuzzCampaign(
   };
 }
 
+function sampleKey(value) {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function pushUnique(out, seen, value) {
+  const key = sampleKey(value);
+  if (seen.has(key)) return;
+  seen.add(key);
+  out.push(value);
+}
+
+function walkSchemaNodes(schema, visit) {
+  if (schema === undefined || schema === true || schema === false) return;
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return;
+  visit(schema);
+  for (const bag of ["properties", "$defs", "definitions", "dependentSchemas", "patternProperties"]) {
+    const record = schema[bag];
+    if (record && typeof record === "object" && !Array.isArray(record)) {
+      for (const child of Object.values(record)) walkSchemaNodes(child, visit);
+    }
+  }
+  for (const key of [
+    "items",
+    "additionalItems",
+    "additionalProperties",
+    "contains",
+    "not",
+    "if",
+    "then",
+    "else",
+    "propertyNames",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "contentSchema",
+  ]) {
+    const child = schema[key];
+    if (Array.isArray(child)) {
+      for (const entry of child) walkSchemaNodes(entry, visit);
+    } else if (child !== undefined) {
+      walkSchemaNodes(child, visit);
+    }
+  }
+  if (Array.isArray(schema.prefixItems)) {
+    for (const child of schema.prefixItems) walkSchemaNodes(child, visit);
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    if (Array.isArray(schema[key])) {
+      for (const child of schema[key]) walkSchemaNodes(child, visit);
+    }
+  }
+}
+
+function collectSchemaFacts(schema, extraSchema) {
+  const mins = new Set();
+  const maxs = new Set();
+  const exclusiveMins = new Set();
+  const exclusiveMaxs = new Set();
+  const minLengths = new Set();
+  const maxLengths = new Set();
+  const minItems = new Set();
+  const maxItems = new Set();
+  const propertyNames = [];
+  const seenNames = new Set();
+
+  const ingest = (node) => {
+    if (typeof node.minimum === "number") mins.add(node.minimum);
+    if (typeof node.maximum === "number") maxs.add(node.maximum);
+    if (typeof node.exclusiveMinimum === "number") exclusiveMins.add(node.exclusiveMinimum);
+    if (node.exclusiveMinimum === true && typeof node.minimum === "number") exclusiveMins.add(node.minimum);
+    if (typeof node.exclusiveMaximum === "number") exclusiveMaxs.add(node.exclusiveMaximum);
+    if (node.exclusiveMaximum === true && typeof node.maximum === "number") exclusiveMaxs.add(node.maximum);
+    if (typeof node.minLength === "number") minLengths.add(node.minLength);
+    if (typeof node.maxLength === "number") maxLengths.add(node.maxLength);
+    if (typeof node.minItems === "number") minItems.add(node.minItems);
+    if (typeof node.maxItems === "number") maxItems.add(node.maxItems);
+    if (node.properties && typeof node.properties === "object") {
+      for (const name of Object.keys(node.properties)) {
+        if (seenNames.has(name)) continue;
+        seenNames.add(name);
+        propertyNames.push(name);
+      }
+    }
+    if (Array.isArray(node.required)) {
+      for (const name of node.required) {
+        if (typeof name !== "string" || seenNames.has(name)) continue;
+        seenNames.add(name);
+        propertyNames.push(name);
+      }
+    }
+  };
+
+  walkSchemaNodes(schema, ingest);
+  walkSchemaNodes(extraSchema, ingest);
+  return {
+    mins: [...mins],
+    maxs: [...maxs],
+    exclusiveMins: [...exclusiveMins],
+    exclusiveMaxs: [...exclusiveMaxs],
+    minLengths: [...minLengths],
+    maxLengths: [...maxLengths],
+    minItems: [...minItems],
+    maxItems: [...maxItems],
+    propertyNames,
+  };
+}
+
+function permuteKeys(keys) {
+  if (keys.length <= 1) return [keys.slice()];
+  const out = [];
+  const used = Array(keys.length).fill(false);
+  const current = [];
+  const rec = () => {
+    if (current.length === keys.length) {
+      out.push(current.slice());
+      return;
+    }
+    if (out.length >= 24) return;
+    for (let i = 0; i < keys.length; i += 1) {
+      if (used[i]) continue;
+      used[i] = true;
+      current.push(keys[i]);
+      rec();
+      current.pop();
+      used[i] = false;
+    }
+  };
+  rec();
+  return out;
+}
+
+function objectFromKeys(keys, values) {
+  const object = {};
+  for (let i = 0; i < keys.length; i += 1) {
+    object[keys[i]] = values[i % values.length];
+  }
+  return object;
+}
+
+/**
+ * Second independent instance generator: adversarial boundary/edge sampler.
+ * Injects a fixed catalog, schema-derived boundary numbers/strings/arrays,
+ * and object-property permutations so Ajv can distinguish tight type,
+ * bound, and object constraints the grammar sampler may miss.
+ */
+export function adversarialEdgeSamples(schema, extraSchema) {
+  const seen = new Set();
+  const out = [];
+  for (const value of ADVERSARIAL_CATALOG) pushUnique(out, seen, clone(value));
+
+  const facts = collectSchemaFacts(schema, extraSchema);
+  for (const min of facts.mins) {
+    pushUnique(out, seen, min - 1);
+    pushUnique(out, seen, min);
+    pushUnique(out, seen, min + 1);
+  }
+  for (const max of facts.maxs) {
+    pushUnique(out, seen, max - 1);
+    pushUnique(out, seen, max);
+    pushUnique(out, seen, max + 1);
+  }
+  for (const exclusive of facts.exclusiveMins) {
+    pushUnique(out, seen, exclusive - 1);
+    pushUnique(out, seen, exclusive);
+    pushUnique(out, seen, exclusive + 1);
+  }
+  for (const exclusive of facts.exclusiveMaxs) {
+    pushUnique(out, seen, exclusive - 1);
+    pushUnique(out, seen, exclusive);
+    pushUnique(out, seen, exclusive + 1);
+  }
+  for (const minLength of facts.minLengths) {
+    if (minLength > 0) pushUnique(out, seen, "a".repeat(Math.max(0, minLength - 1)));
+    pushUnique(out, seen, "a".repeat(minLength));
+    pushUnique(out, seen, "a".repeat(minLength + 1));
+  }
+  for (const maxLength of facts.maxLengths) {
+    if (maxLength > 0) pushUnique(out, seen, "a".repeat(Math.max(0, maxLength - 1)));
+    pushUnique(out, seen, "a".repeat(maxLength));
+    pushUnique(out, seen, "a".repeat(maxLength + 1));
+  }
+  for (const min of facts.minItems) {
+    if (min > 0) pushUnique(out, seen, Array.from({ length: min - 1 }, () => "a"));
+    pushUnique(out, seen, Array.from({ length: min }, () => "a"));
+    pushUnique(out, seen, Array.from({ length: min + 1 }, () => "a"));
+  }
+  for (const max of facts.maxItems) {
+    if (max > 0) pushUnique(out, seen, Array.from({ length: max - 1 }, () => "a"));
+    pushUnique(out, seen, Array.from({ length: max }, () => "a"));
+    pushUnique(out, seen, Array.from({ length: max + 1 }, () => "a"));
+  }
+
+  const names = facts.propertyNames.slice(0, 4);
+  if (names.length === 0) {
+    names.push("id", "name");
+  }
+  const fillValues = ["red", "a", ""];
+  const subsetLimit = 1 << names.length;
+  for (let mask = 1; mask < subsetLimit; mask += 1) {
+    const keys = names.filter((_, index) => (mask & (1 << index)) !== 0);
+    pushUnique(out, seen, objectFromKeys(keys, fillValues));
+    if (keys.length >= 2) {
+      for (const perm of permuteKeys(keys)) {
+        pushUnique(out, seen, objectFromKeys(perm, fillValues));
+      }
+    }
+  }
+  pushUnique(out, seen, objectFromKeys(names, fillValues));
+  pushUnique(out, seen, { ...objectFromKeys(names, fillValues), __extra: 1 });
+  if (names.length >= 2) {
+    pushUnique(out, seen, objectFromKeys([...names].reverse(), fillValues));
+  }
+  return out;
+}
+
+/**
+ * Schema-guided grammar sampler: directed values from the schema plus
+ * random JSON instances. Independent of the adversarial catalog generator.
+ */
+export function grammarSampleInstances(rng, count = SAMPLES_PER_PAIR, schema, extraSchema) {
+  const seen = new Set();
+  const samples = [];
+  if (schema !== undefined) {
+    for (const sample of directedSamples(schema, rng)) pushUnique(samples, seen, sample);
+  }
+  if (extraSchema !== undefined) {
+    for (const sample of directedSamples(extraSchema, rng)) pushUnique(samples, seen, sample);
+  }
+  let guard = 0;
+  while (samples.length < count && guard < count * 8) {
+    pushUnique(samples, seen, randomValue(rng));
+    guard += 1;
+  }
+  return samples;
+}
+
 function randomValue(rng, depth = 0) {
   const kind = Math.floor(rng() * (depth > 1 ? 5 : 8));
   if (kind === 0) return null;
@@ -771,29 +1037,21 @@ function directedSamples(schema, rng, depth = 0) {
 }
 
 export function sampleInstances(rng, count = SAMPLES_PER_PAIR, schema, extraSchema) {
-  const samples = [
-    null,
-    true,
+  const seen = new Set();
+  const samples = [];
+  for (const sample of adversarialEdgeSamples(schema, extraSchema)) pushUnique(samples, seen, sample);
+  for (const sample of grammarSampleInstances(rng, count, schema, extraSchema)) pushUnique(samples, seen, sample);
+  const extras = [
     false,
-    0,
-    1,
-    -1,
-    10,
-    "",
-    "a",
     "id",
-    [],
     [1, 1],
     ["a"],
-    {},
     { id: "a" },
     { id: "a", extra: 1 },
     { id: "a", name: "n", count: 2, flag: true, mode: "on" },
     { mode: "on", extra: "x" },
   ];
-  if (schema !== undefined) samples.push(...directedSamples(schema, rng));
-  if (extraSchema !== undefined) samples.push(...directedSamples(extraSchema, rng));
-  while (samples.length < count) samples.push(randomValue(rng));
+  for (const sample of extras) pushUnique(samples, seen, sample);
   return samples;
 }
 
@@ -853,6 +1111,7 @@ function emptyDirectionStats() {
     reviewFallbacks: 0,
     breakingFindings: 0,
     certifiedFindings: 0,
+    uncertifiedFindings: 0,
     falseWitnesses: 0,
     counterexamples: [],
   };
@@ -949,7 +1208,26 @@ function runDirectionOracle(pairs, direction, compareSchema, rng, samplesPerPair
     for (const finding of findings) {
       if (finding.severity !== "breaking") continue;
       summary.breakingFindings += 1;
-      if (finding.witnessCertified !== true) continue;
+      if (finding.witnessCertified !== true) {
+        summary.uncertifiedFindings += 1;
+        if (summary.counterexamples.length < 8) {
+          summary.counterexamples.push({
+            index,
+            kind: "uncertified",
+            direction,
+            mutation: pair.mutation,
+            dialect: pair.dialect,
+            candidateDialect: pair.candidateDialect,
+            mixed: pair.mixed,
+            baseline,
+            candidate,
+            finding,
+            oldValid: finding.witness === undefined ? undefined : oldAjv.validate(finding.witness),
+            newValid: finding.witness === undefined ? undefined : newAjv.validate(finding.witness),
+          });
+        }
+        continue;
+      }
       summary.certifiedFindings += 1;
       if (!witnessHolds(finding, direction, oldAjv, newAjv)) {
         summary.falseWitnesses += 1;
@@ -1001,25 +1279,37 @@ export function runDifferentialOracle(options) {
     reviewFallbacks: input.reviewFallbacks + output.reviewFallbacks,
     breakingFindings: input.breakingFindings + output.breakingFindings,
     certifiedFindings: input.certifiedFindings + output.certifiedFindings,
+    uncertifiedFindings: (input.uncertifiedFindings ?? 0) + (output.uncertifiedFindings ?? 0),
     falseWitnesses: input.falseWitnesses + output.falseWitnesses,
     certifyFailures: input.falseWitnesses + output.falseWitnesses,
     counterexamples: [...input.counterexamples, ...output.counterexamples].slice(0, 12),
   };
 }
 
+function coverageLine(breaks, pairs) {
+  const pct = pairs === 0 ? "n/a" : `${((breaks / pairs) * 100).toFixed(1)}%`;
+  return `${breaks} / ${pairs} (${pct})`;
+}
+
+function certificationRate(certified, breaking) {
+  if (breaking === 0) return "n/a";
+  return `${((certified / breaking) * 100).toFixed(1)}%`;
+}
+
 function formatDirection(label, stats) {
-  const rate =
-    stats.breakingFindings === 0 ? "n/a" : `${((stats.certifiedFindings / stats.breakingFindings) * 100).toFixed(1)}%`;
+  const rate = certificationRate(stats.certifiedFindings, stats.breakingFindings);
   return [
     `${label} pairs: ${stats.pairs} (mixed-dialect ${stats.mixed}, draft-07 involved ${stats.draft07}, draft-2020-12 involved ${stats.draft2020})`,
     `${label} ajv-compiled pairs: ${stats.compiled}`,
     `${label} skipped uncompilable: ${stats.skippedCompile}`,
     `${label} ajv-confirmed breaks: ${stats.ajvConfirmedBreaks}`,
-    `${label} false-negative count: ${stats.falseNegatives}`,
-    `${label} false-witness count: ${stats.falseWitnesses}`,
+    `${label} oracle coverage: ${coverageLine(stats.ajvConfirmedBreaks, stats.pairs)}`,
+    `${label} observed silent false negatives under sample oracle: ${stats.falseNegatives}`,
+    `${label} false witnesses: ${stats.falseWitnesses}`,
     `${label} decidable misses: ${stats.decidableMisses}`,
     `${label} review fallbacks: ${stats.reviewFallbacks}`,
     `${label} breaking findings: ${stats.breakingFindings}`,
+    `${label} uncertified breaking findings: ${stats.uncertifiedFindings ?? 0}`,
     `${label} witness certification rate: ${rate} (${stats.certifiedFindings}/${stats.breakingFindings})`,
   ].join("\n");
 }
@@ -1027,23 +1317,27 @@ function formatDirection(label, stats) {
 export function formatSummary(summary) {
   const input = summary.input ?? emptyDirectionStats();
   const output = summary.output ?? emptyDirectionStats();
-  const rate =
-    summary.breakingFindings === 0
-      ? "n/a"
-      : `${((summary.certifiedFindings / summary.breakingFindings) * 100).toFixed(1)}%`;
+  const inputRate = certificationRate(input.certifiedFindings, input.breakingFindings);
+  const outputRate = certificationRate(output.certifiedFindings, output.breakingFindings);
+  const overallRate = certificationRate(summary.certifiedFindings, summary.breakingFindings);
+  const falseWitnesses = summary.falseWitnesses ?? summary.certifyFailures ?? 0;
+  const mixed = (input.mixed ?? 0) + (output.mixed ?? 0);
   return [
     formatDirection("input", input),
     formatDirection("output", output),
-    `total pairs fuzzed: ${summary.pairs} (input ${input.pairs}, output ${output.pairs})`,
+    `total pairs fuzzed: ${summary.pairs} (input ${input.pairs}, output ${output.pairs}, mixed-dialect ${mixed})`,
     `ajv-compiled pairs: ${summary.compiled}`,
     `skipped uncompilable: ${summary.skippedCompile}`,
     `ajv-confirmed breaks: ${summary.ajvConfirmedBreaks}`,
-    `false-negative count: ${summary.falseNegatives}`,
-    `false-witness count: ${summary.falseWitnesses ?? summary.certifyFailures ?? 0}`,
+    `oracle coverage: ${coverageLine(summary.ajvConfirmedBreaks, summary.pairs)}`,
+    `observed silent false negatives under sample oracle: ${summary.falseNegatives}`,
+    `false witnesses: ${falseWitnesses}`,
     `decidable misses: ${summary.decidableMisses}`,
     `review fallbacks: ${summary.reviewFallbacks}`,
     `breaking findings: ${summary.breakingFindings}`,
-    `witness certification rate: ${rate} (${summary.certifiedFindings}/${summary.breakingFindings})`,
+    `uncertified breaking findings: ${summary.uncertifiedFindings ?? 0}`,
+    `witness certification rate: input ${inputRate}, output ${outputRate}, overall ${overallRate} (${summary.certifiedFindings}/${summary.breakingFindings})`,
+    SAMPLE_ORACLE_NOTE,
   ].join("\n");
 }
 
@@ -1072,7 +1366,7 @@ async function main() {
     detectDialect: engine.detectDialect,
   });
   process.stdout.write(`${formatSummary(summary)}\n`);
-  if (summary.falseNegatives > 0 || summary.falseWitnesses > 0) {
+  if (summary.falseNegatives > 0 || summary.falseWitnesses > 0 || summary.decidableMisses > 0) {
     process.stdout.write(`${JSON.stringify(summary.counterexamples, null, 2)}\n`);
     process.exitCode = 1;
   }

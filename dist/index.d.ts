@@ -13,6 +13,7 @@ export { CaptureError } from "./mcp/errors.js";
 export { LOCKFILE_FORMAT, toLockfile, compareCaptureContext, verifyLockfileHash } from "./lock.js";
 export { loadPolicyFile, applyPolicy, PolicyError } from "./policy.js";
 export { parseAgainstSpec, readFileFromGitRef, GitRefError } from "./git.js";
+export { loadTracesFile, replayTraces, formatReplayText, formatReplayJson, ReplayError, } from "./replay.js";
 export { redactArgv } from "./mcp/spawn.js";
 export type { AuthContext, CapturedCatalog, CaptureOptions, LaunchProfile } from "./mcp/client.js";
 export type { CompareOptions, CompareResult, Finding, Schema, SchemaDialect, ProofKind, Severity, ToolDef, WaiverEntry, WaivedFinding, PolicyConfig, LedgerStatus, LedgerEntry, } from "./types.js";
@@ -21,3 +22,4 @@ export type { CertifyDirection, OutputCertifyMode, ValidatorHandle } from "./com
 export type { WitnessOptions } from "./compat/witness.js";
 export type { LoadedCatalog } from "./load.js";
 export type { Lockfile, LockfileHashCheck } from "./lock.js";
+export type { TraceEntry, TraceStatus, TraceOutcome, ReplaySummary, ReplayResult, } from "./replay.js";

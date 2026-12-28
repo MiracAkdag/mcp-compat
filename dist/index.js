@@ -12254,7 +12254,9 @@ function oneOfOverlapWitness2(baseline, candidate, ctx) {
 function extraSchema(schema) {
   if (schema.additionalProperties === false) return false;
   if (isSchema2(schema.additionalProperties) && schema.additionalProperties !== true) return schema.additionalProperties;
-  if (schema.unevaluatedProperties === false && isFlatObject(schema)) return false;
+  if (schema.additionalProperties !== true && schema.unevaluatedProperties === false && isFlatObject(schema)) {
+    return false;
+  }
   if (isSchema2(schema.unevaluatedProperties) && schema.unevaluatedProperties !== true && schema.unevaluatedProperties !== false) {
     return schema.unevaluatedProperties;
   }
@@ -12966,7 +12968,7 @@ function isJsonRpcIdOrNull(value) {
 
 // src/mcp/protocol.ts
 var CLIENT_NAME = "mcp-catalog-compat";
-var CLIENT_VERSION = "0.5.0";
+var CLIENT_VERSION = "0.6.0";
 var MODERN_PROTOCOL_VERSION = "2026-07-28";
 var LEGACY_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [
@@ -16048,6 +16050,336 @@ function bufferToString(value) {
   if (value === void 0) return "";
   return typeof value === "string" ? value : value.toString("utf8");
 }
+
+// src/replay.ts
+import { lstatSync as lstatSync4, readFileSync as readFileSync4, statSync as statSync3 } from "node:fs";
+var REPLAY_SCHEMA_VERSION = "mcp-catalog-compat.replay.v1";
+var DEFAULT_TRACES_MAX_BYTES = DEFAULT_CATALOG_MAX_BYTES;
+var DANGEROUS_JSON_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var ReplayError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ReplayError";
+  }
+};
+function loadTracesFile(path, options) {
+  const maxBytes = options?.maxBytes ?? DEFAULT_TRACES_MAX_BYTES;
+  const rejectSymlinks = options?.rejectSymlinks ?? true;
+  let linkStat;
+  try {
+    linkStat = lstatSync4(path);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ReplayError(`Cannot read ${path}: ${message}`);
+  }
+  if (rejectSymlinks && linkStat.isSymbolicLink()) {
+    throw new ReplayError(`${path}: refusing to load a symlink.`);
+  }
+  let sizeStat = linkStat;
+  if (linkStat.isSymbolicLink()) {
+    try {
+      sizeStat = statSync3(path);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ReplayError(`Cannot read ${path}: ${message}`);
+    }
+  } else if (!linkStat.isFile()) {
+    throw new ReplayError(`${path}: trace path is not a regular file.`);
+  }
+  if (sizeStat.size > maxBytes) {
+    throw new ReplayError(`${path}: file exceeds the ${maxBytes}-byte trace size limit.`);
+  }
+  let raw;
+  try {
+    raw = readFileSync4(path, "utf8");
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ReplayError(`Cannot read ${path}: ${message}`);
+  }
+  if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+    throw new ReplayError(`${path}: file exceeds the ${maxBytes}-byte trace size limit.`);
+  }
+  return parseTraces(raw, path);
+}
+function replayTraces(tools, traces) {
+  const toolMap = indexTools2(tools);
+  const validators = /* @__PURE__ */ new Map();
+  const outcomes = [];
+  const brokenNames = /* @__PURE__ */ new Set();
+  const uniqueNames = /* @__PURE__ */ new Set();
+  let ok = 0;
+  let broken = 0;
+  let unvalidated = 0;
+  for (const [index, rawTrace] of traces.entries()) {
+    const trace = normalizeTrace(rawTrace, `traces[${index}]`);
+    uniqueNames.add(trace.tool);
+    const outcome = replayOne(trace, toolMap, validators);
+    outcomes.push(outcome);
+    if (outcome.status === "ok") ok += 1;
+    else if (outcome.status === "unvalidated") unvalidated += 1;
+    else {
+      broken += 1;
+      brokenNames.add(trace.tool);
+    }
+  }
+  const brokenTools = [...brokenNames].sort(compareCodeUnits);
+  return {
+    schemaVersion: REPLAY_SCHEMA_VERSION,
+    summary: {
+      total: traces.length,
+      ok,
+      broken,
+      unvalidated,
+      uniqueTools: uniqueNames.size,
+      brokenTools
+    },
+    outcomes
+  };
+}
+function formatReplayText(result) {
+  const { summary } = result;
+  const lines = [
+    `mcp-catalog-compat replay  ${summary.total} traces, ${summary.uniqueTools} unique tools`,
+    `${summary.ok} ok, ${summary.broken} broken, ${summary.unvalidated} unvalidated`
+  ];
+  if (summary.brokenTools.length > 0) {
+    lines.push(`broken tools: ${summary.brokenTools.join(", ")}`);
+  }
+  lines.push("");
+  if (result.outcomes.length === 0) {
+    lines.push("No traces.");
+    return lines.join("\n");
+  }
+  const notable = result.outcomes.filter((outcome) => outcome.status !== "ok");
+  if (notable.length === 0) {
+    lines.push("All recorded calls still match the catalog.");
+    return lines.join("\n");
+  }
+  for (const outcome of notable) {
+    const label = outcome.id ? `${outcome.tool} (${outcome.id})` : outcome.tool;
+    const code = outcome.code ? ` ${outcome.code}` : "";
+    lines.push(`${outcome.status.toUpperCase()}${code} ${label}`);
+    if (outcome.reason) lines.push(`  ${outcome.reason}`);
+    if (outcome.dialect) lines.push(`  dialect: ${outcome.dialect}`);
+  }
+  return lines.join("\n");
+}
+function formatReplayJson(result) {
+  return `${JSON.stringify(result, null, 2)}
+`;
+}
+function replayOne(trace, toolMap, validators) {
+  const tool = toolMap.get(trace.tool);
+  if (!tool) {
+    return withTrace(trace, {
+      status: "broken",
+      code: "TOOL_REMOVED",
+      reason: `Tool "${trace.tool}" is not present in the catalog.`
+    });
+  }
+  if (taskSupportOf2(tool) === "required") {
+    return withTrace(trace, {
+      status: "broken",
+      code: "TASK_SUPPORT_REQUIRED",
+      reason: `Tool "${trace.tool}" requires task-based execution (execution.taskSupport is "required").`
+    });
+  }
+  if (tool.inputSchema === void 0) {
+    return withTrace(trace, { status: "ok" });
+  }
+  const compiled2 = compiledFor(tool, validators);
+  if (!compiled2.validator.ok) {
+    return withTrace(trace, {
+      status: "unvalidated",
+      code: "SCHEMA_UNCOMPILABLE",
+      reason: `inputSchema of tool "${trace.tool}" could not be compiled.`,
+      dialect: compiled2.dialect
+    });
+  }
+  let valid = false;
+  try {
+    valid = compiled2.validator.validate(trace.arguments) === true;
+  } catch {
+    return withTrace(trace, {
+      status: "unvalidated",
+      code: "SCHEMA_UNCOMPILABLE",
+      reason: `inputSchema of tool "${trace.tool}" could not be compiled.`,
+      dialect: compiled2.dialect
+    });
+  }
+  if (valid) {
+    return withTrace(trace, { status: "ok", dialect: compiled2.dialect });
+  }
+  return withTrace(trace, {
+    status: "broken",
+    code: "INVALID_ARGUMENTS",
+    reason: invalidArgumentsReason(trace.tool, tool.inputSchema, trace.arguments),
+    dialect: compiled2.dialect
+  });
+}
+function compiledFor(tool, validators) {
+  const cached = validators.get(tool.name);
+  if (cached) return cached;
+  const schema = tool.inputSchema;
+  const dialect = detectDialect(schema);
+  const compiled2 = {
+    dialect,
+    validator: createValidator(schema, dialect)
+  };
+  validators.set(tool.name, compiled2);
+  return compiled2;
+}
+function indexTools2(tools) {
+  const map = /* @__PURE__ */ new Map();
+  for (const [index, tool] of tools.entries()) {
+    if (!tool || typeof tool !== "object" || Array.isArray(tool)) {
+      throw new ReplayError(`tools[${index}] is not an object.`);
+    }
+    if (typeof tool.name !== "string" || tool.name.length === 0) {
+      throw new ReplayError(`tools[${index}] is missing a name.`);
+    }
+    if (map.has(tool.name)) {
+      throw new ReplayError(`Duplicate tool name "${tool.name}".`);
+    }
+    map.set(tool.name, tool);
+  }
+  return map;
+}
+function taskSupportOf2(tool) {
+  const execution = tool.execution;
+  if (!execution || typeof execution !== "object" || Array.isArray(execution)) return void 0;
+  const support = execution.taskSupport;
+  return typeof support === "string" ? support : void 0;
+}
+function invalidArgumentsReason(tool, schema, args) {
+  if (schema && typeof schema === "object" && !Array.isArray(schema)) {
+    const required = schema.required;
+    if (Array.isArray(required)) {
+      const missing = required.filter(
+        (key) => typeof key === "string" && !Object.prototype.hasOwnProperty.call(args, key)
+      );
+      if (missing.length === 1) {
+        return `Tool "${tool}" arguments are missing required property "${missing[0]}".`;
+      }
+      if (missing.length > 1) {
+        return `Tool "${tool}" arguments are missing required properties ${missing.map((key) => `"${key}"`).join(", ")}.`;
+      }
+    }
+  }
+  return `Tool "${tool}" arguments do not match inputSchema.`;
+}
+function parseTraces(raw, source) {
+  const text = raw.charCodeAt(0) === 65279 ? raw.slice(1) : raw;
+  if (text.trim().length === 0) return [];
+  try {
+    const parsed = JSON.parse(text, reviveSafeJson2);
+    return tracesFromUnknown(parsed, source);
+  } catch (error) {
+    if (error instanceof ReplayError) throw error;
+    return tracesFromJsonl(text, source);
+  }
+}
+function tracesFromUnknown(value, source) {
+  if (Array.isArray(value)) {
+    return value.map((entry2, index) => normalizeTrace(entry2, `${source}: traces[${index}]`));
+  }
+  if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, "traces")) {
+    if (!Array.isArray(value.traces)) {
+      throw new ReplayError(`${source}: "traces" must be an array.`);
+    }
+    return value.traces.map((entry2, index) => normalizeTrace(entry2, `${source}: traces[${index}]`));
+  }
+  if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, "tool")) {
+    return [normalizeTrace(value, `${source}: trace`)];
+  }
+  throw new ReplayError(
+    `${source}: expected a JSON array of traces, { "traces": [...] }, or JSONL with one trace object per line.`
+  );
+}
+function tracesFromJsonl(text, source) {
+  const traces = [];
+  const lines = text.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    if (line.trim().length === 0) continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(line, reviveSafeJson2);
+    } catch (error) {
+      if (error instanceof ReplayError) throw error;
+      throw new ReplayError(`${source}: line ${index + 1} is not valid JSON.`);
+    }
+    traces.push(normalizeTrace(parsed, `${source}: line ${index + 1}`));
+  }
+  return traces;
+}
+function normalizeTrace(value, source) {
+  if (!isPlainObject(value)) {
+    throw new ReplayError(`${source}: trace must be a JSON object.`);
+  }
+  const tool = value.tool;
+  if (typeof tool !== "string" || tool.length === 0) {
+    throw new ReplayError(`${source}: "tool" must be a non-empty string.`);
+  }
+  if (!isPlainObject(value.arguments)) {
+    throw new ReplayError(`${source}: "arguments" must be a plain object.`);
+  }
+  const entry2 = {
+    tool,
+    arguments: clonePlainObject(value.arguments)
+  };
+  if (value.id !== void 0) {
+    if (typeof value.id !== "string") {
+      throw new ReplayError(`${source}: "id" must be a string when present.`);
+    }
+    entry2.id = value.id;
+  }
+  if (value.timestamp !== void 0) {
+    if (typeof value.timestamp !== "string") {
+      throw new ReplayError(`${source}: "timestamp" must be a string when present.`);
+    }
+    entry2.timestamp = value.timestamp;
+  }
+  return entry2;
+}
+function reviveSafeJson2(_key, value) {
+  if (!isPlainObject(value)) return value;
+  return clonePlainObject(value);
+}
+function clonePlainObject(value) {
+  const cloned = /* @__PURE__ */ Object.create(null);
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_JSON_KEYS2.has(key)) {
+    }
+    Object.defineProperty(cloned, key, {
+      value: cloneJsonValue(value[key]),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+  }
+  return cloned;
+}
+function cloneJsonValue(value) {
+  if (Array.isArray(value)) return value.map(cloneJsonValue);
+  if (isPlainObject(value)) return clonePlainObject(value);
+  return value;
+}
+function withTrace(trace, fields) {
+  const outcome = {
+    tool: trace.tool,
+    status: fields.status
+  };
+  if (trace.id !== void 0) outcome.id = trace.id;
+  if (fields.reason !== void 0) outcome.reason = fields.reason;
+  if (fields.code !== void 0) outcome.code = fields.code;
+  if (fields.dialect !== void 0) outcome.dialect = fields.dialect;
+  return outcome;
+}
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
 export {
   BehaviorError,
   COMPLETENESS_LEDGER,
@@ -16057,6 +16389,7 @@ export {
   LOCKFILE_FORMAT,
   LoadError,
   PolicyError,
+  ReplayError,
   applyPolicy,
   assembleHostCatalog,
   captureCatalog,
@@ -16070,6 +16403,8 @@ export {
   findUnledgeredKeywords,
   formatJson,
   formatMarkdown,
+  formatReplayJson,
+  formatReplayText,
   formatSarif,
   formatText,
   generateCounterexample,
@@ -16082,9 +16417,11 @@ export {
   loadPolicyFile,
   loadToolsFile,
   loadToolsFromUnknown,
+  loadTracesFile,
   parseAgainstSpec,
   readFileFromGitRef,
   redactArgv,
+  replayTraces,
   runBehaviorCheck,
   serializeCatalog,
   toLockfile,

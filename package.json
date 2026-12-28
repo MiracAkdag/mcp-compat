@@ -1,6 +1,6 @@
 {
   "name": "mcp-catalog-compat",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "MCP tools/list breaking-change checker. Snapshot a tool catalog and fail CI when yesterday's callers cannot call today's tools.",
   "type": "module",
   "license": "MIT",

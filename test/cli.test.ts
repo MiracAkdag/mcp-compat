@@ -19,6 +19,10 @@ function example(name: string): string {
   return fileURLToPath(new URL(`../examples/${name}`, import.meta.url));
 }
 
+function corpusPair(name: string): string {
+  return fileURLToPath(new URL(`../corpus/pairs/${name}`, import.meta.url));
+}
+
 describe("compare CLI", () => {
   it("exits 1 for examples/baseline.json vs examples/breaking.json", async () => {
     const result = await runCli(["compare", example("baseline.json"), example("breaking.json")]);
@@ -30,7 +34,7 @@ describe("compare CLI", () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it("prints help that mentions demo, snapshot, check, update, host, and behavior", async () => {
+  it("prints help that mentions demo, snapshot, check, update, host, behavior, and replay", async () => {
     const result = await runCli(["--help"]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/mcp-catalog-compat/);
@@ -41,6 +45,7 @@ describe("compare CLI", () => {
     expect(result.stdout).toMatch(/update/);
     expect(result.stdout).toMatch(/host/);
     expect(result.stdout).toMatch(/behavior/);
+    expect(result.stdout).toMatch(/replay/);
   });
 
   it("treats npm bin shims as the CLI entry, not only dist/cli.js", () => {
@@ -398,6 +403,84 @@ describe("compare CLI", () => {
     } finally {
       if (previous === undefined) delete process.env.GITHUB_ACTIONS;
       else process.env.GITHUB_ACTIONS = previous;
+    }
+  });
+
+  it("replays recorded Chrome click arguments against 1.7.0 and 1.8.0 catalogs", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-replay-cli-"));
+    tempDirs.push(dir);
+    const traces = join(dir, "traces.jsonl");
+    writeFileSync(traces, `{"id":"click-old","tool":"click","arguments":{"uid":"1_1"}}\n`);
+
+    const accepted = await runCli([
+      "replay",
+      corpusPair("chrome-devtools-mcp@1.7.0.json"),
+      traces,
+    ]);
+    expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+    expect(accepted.stdout).toMatch(/1 ok, 0 broken/);
+
+    const rejected = await runCli([
+      "replay",
+      corpusPair("chrome-devtools-mcp@1.8.0.json"),
+      traces,
+    ]);
+    expect(rejected.status, rejected.stdout + rejected.stderr).toBe(1);
+    expect(rejected.stdout).toMatch(/INVALID_ARGUMENTS/);
+    expect(rejected.stdout).toMatch(/pageId/);
+
+    const json = await runCli([
+      "replay",
+      corpusPair("chrome-devtools-mcp@1.8.0.json"),
+      traces,
+      "--json",
+    ]);
+    expect(json.status, json.stdout + json.stderr).toBe(1);
+    const parsed = JSON.parse(json.stdout) as { schemaVersion: string; outcomes: Array<{ code?: string }> };
+    expect(parsed.schemaVersion).toBe("mcp-catalog-compat.replay.v1");
+    expect(parsed.outcomes[0]?.code).toBe("INVALID_ARGUMENTS");
+
+    const missing = await runCli([
+      "replay",
+      corpusPair("chrome-devtools-mcp@1.7.0.json"),
+      join(dir, "missing-traces.jsonl"),
+    ]);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toMatch(/Cannot read/);
+  });
+
+  it("rejects compare flags on replay and needs both catalog and traces", async () => {
+    const unknown = await runCli([
+      "replay",
+      corpusPair("chrome-devtools-mcp@1.7.0.json"),
+      "traces.jsonl",
+      "--fail-on",
+      "breaking",
+    ]);
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toMatch(/Unknown flag: --fail-on/);
+
+    const missingPositional = await runCli(["replay", corpusPair("chrome-devtools-mcp@1.7.0.json")]);
+    expect(missingPositional.status).toBe(2);
+    expect(missingPositional.stderr).toMatch(/replay needs a catalog file and a traces file/);
+  });
+
+  it("resolves bundled corpus catalogs for replay from another cwd", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-replay-cwd-"));
+    tempDirs.push(dir);
+    const traces = join(dir, "traces.jsonl");
+    writeFileSync(traces, `{"tool":"click","arguments":{"uid":"1_1"}}\n`);
+    const previous = process.cwd();
+    process.chdir(dir);
+    try {
+      const result = await runCli([
+        "replay",
+        "corpus/pairs/chrome-devtools-mcp@1.7.0.json",
+        traces,
+      ]);
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+    } finally {
+      process.chdir(previous);
     }
   });
 

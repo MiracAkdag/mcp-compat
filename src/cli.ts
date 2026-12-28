@@ -21,6 +21,13 @@ import { compareCaptureContext, verifyLockfileHash, type CaptureContextFields } 
 import { CaptureError } from "./mcp/errors.js";
 import { applyPolicy, loadPolicyFile, PolicyError } from "./policy.js";
 import { formatJson, formatMarkdown, formatSarif, formatText } from "./report.js";
+import {
+  formatReplayJson,
+  formatReplayText,
+  loadTracesFile,
+  ReplayError,
+  replayTraces,
+} from "./replay.js";
 import { captureCatalog, serializeCatalog, writeCatalog, type SnapshotTarget } from "./snapshot.js";
 import type { CapturedCatalog } from "./mcp/client.js";
 import type { CompareResult, Finding, PolicyConfig, ToolDef } from "./types.js";
@@ -42,6 +49,7 @@ Usage:
   ${CLI_NAME} host <baseline.json> <candidate.json> --host <id> --server-key <key> [options]
   ${CLI_NAME} behavior --allow <tool> [options] -- <command> [args...]
   ${CLI_NAME} behavior --allow <tool> --http <url> [options]
+  ${CLI_NAME} replay <catalog.json> <traces.json> [--json]
   ${CLI_NAME} ledger [--json]
   ${CLI_NAME} explain <RULE_ID>
 
@@ -71,11 +79,17 @@ Behavior options:
   --allow <tool>         Allowlisted tool name; repeatable. Required.
   --call                 Invoke allowlisted tools. Default is dry-run.
 
+Replay:
+  replay <catalog> <traces>
+                         Check recorded tools/call arguments against a catalog.
+                         Never starts a server and never executes a tool.
+  --json                 Print mcp-catalog-compat.replay.v1
+
 Everything after the first -- is passed to the spawned server and is never parsed as a CLI flag.
 
 Exit codes:
-  0  compatible at the chosen fail-on level, or snapshot succeeded
-  1  findings at or above the fail-on level
+  0  compatible at the chosen fail-on level, snapshot succeeded, or every replayed call is ok
+  1  findings at or above the fail-on level, or a replayed call is broken or unvalidated
   2  usage or input error
 
 Accepted catalog shapes:
@@ -192,6 +206,7 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
   ]),
   ledger: new Set(["--json", "--verbose", "--help", "-h"]),
   explain: new Set(["--json", "--verbose", "--help", "-h"]),
+  replay: new Set(["--json", "--verbose", "--help", "-h"]),
 };
 
 const CI_ENV_VARS = ["CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "BUILDKITE", "GITLAB_CI", "CIRCLECI"] as const;
@@ -250,6 +265,7 @@ export async function main(argv: string[]): Promise<number> {
     if (command === "update") return await runUpdate(parsed);
     if (command === "host") return runHost(parsed);
     if (command === "behavior") return await runBehavior(parsed);
+    if (command === "replay") return runReplay(parsed);
     if (command === "ledger") return runLedger(parsed);
     if (command === "explain") return runExplain(parsed);
     process.stderr.write(`Unknown command: ${command}\n\n${HELP}`);
@@ -616,6 +632,22 @@ async function runBehavior(parsed: ParsedCli): Promise<number> {
   if (worst === "breaking") return 1;
   if (options.failOn === "review" && worst === "review") return 1;
   return 0;
+}
+
+function runReplay(parsed: ParsedCli): number {
+  if (parsed.positionals.length !== 2) {
+    process.stderr.write(`replay needs a catalog file and a traces file.\n\n${HELP}`);
+    return 2;
+  }
+
+  const catalog = loadCatalogFile(resolveCatalogPath(parsed.positionals[0]!));
+  const traces = loadTracesFile(parsed.positionals[1]!);
+  const result = replayTraces(catalog.tools, traces);
+
+  if (parsed.booleans.has("--json")) process.stdout.write(formatReplayJson(result));
+  else process.stdout.write(`${formatReplayText(result)}\n`);
+
+  return result.summary.broken > 0 || result.summary.unvalidated > 0 ? 1 : 0;
 }
 
 function runLedger(parsed: ParsedCli): number {
@@ -1089,7 +1121,8 @@ function writeFailure(error: unknown, verbose: boolean): number {
     error instanceof GitRefError ||
     error instanceof PolicyError ||
     error instanceof HostCatalogError ||
-    error instanceof BehaviorError
+    error instanceof BehaviorError ||
+    error instanceof ReplayError
   ) {
     process.stderr.write(`${error.message}\n`);
     return 2;

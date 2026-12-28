@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MiracAkdag/mcp-compat/schemas/traces.v1.schema.json",
+  "title": "mcp-catalog-compat.traces.v1",
+  "description": "Local recorded MCP tools/call traces as a bare array or a { \"traces\": [...] } wrapper.",
+  "oneOf": [
+    { "$ref": "#/$defs/traceList" },
+    {
+      "type": "object",
+      "required": ["traces"],
+      "properties": {
+        "traces": { "$ref": "#/$defs/traceList" }
+      },
+      "additionalProperties": true
+    }
+  ],
+  "$defs": {
+    "traceList": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/trace" }
+    },
+    "trace": {
+      "type": "object",
+      "required": ["tool", "arguments"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string" },
+        "tool": { "type": "string", "minLength": 1 },
+        "arguments": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "timestamp": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+# Weekly live re-check of pinned public HTTP catalogs.
+#
+# This workflow never rewrites corpus/ and never commits. It runs
+# `check` only. `check` lists tools; it never calls them.
+#
+# Consumers who copy this workflow into another repository should pin
+# actions/checkout, actions/setup-node, and actions/upload-artifact to
+# full commit SHAs. A moving major tag is a weaker pin.
+# Example: actions/checkout@<40-character commit SHA>
+
+name: Corpus drift observatory
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - run: npm run build
+      - name: Live HTTP corpus drift check
+        continue-on-error: false
+        run: node scripts/drift-check.mjs --http --out drift-report.md --json-out drift-report.json
+      - name: Append drift report to job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f drift-report.md ]; then
+            cat drift-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload drift reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-drift
+          path: |
+            drift-report.md
+            drift-report.json
+          if-no-files-found: warn

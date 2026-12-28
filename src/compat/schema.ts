@@ -2313,7 +2313,12 @@ function oneOfOverlapWitness(
 function extraSchema(schema: Record<string, unknown>): Schema {
   if (schema.additionalProperties === false) return false;
   if (isSchema(schema.additionalProperties) && schema.additionalProperties !== true) return schema.additionalProperties;
-  if (schema.unevaluatedProperties === false && isFlatObject(schema)) return false;
+  // additionalProperties: true evaluates extra keys, so unevaluatedProperties: false
+  // does not close them. Omitted additionalProperties leaves extras unevaluated, and
+  // unevaluatedProperties: false still closes a flat object.
+  if (schema.additionalProperties !== true && schema.unevaluatedProperties === false && isFlatObject(schema)) {
+    return false;
+  }
   if (isSchema(schema.unevaluatedProperties) && schema.unevaluatedProperties !== true && schema.unevaluatedProperties !== false) {
     return schema.unevaluatedProperties;
   }

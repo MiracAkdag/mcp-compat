@@ -158,7 +158,7 @@ jobs:
           INPUT_BASELINE: examples/demo/mcp-tools.json
           INPUT_COMMAND: node examples/demo/server-b.mjs
           INPUT_FAIL_ON: breaking
-          INPUT_VERSION: "0.5.0"
+          INPUT_VERSION: "0.6.0"
           INPUT_COMMENT: "false"
           GITHUB_ACTION_PATH: ${{ github.workspace }}
         run: |
@@ -176,7 +176,7 @@ jobs:
           INPUT_BASELINE: examples/demo/does-not-exist.json
           INPUT_COMMAND: node examples/demo/server-a.mjs
           INPUT_FAIL_ON: breaking
-          INPUT_VERSION: "0.5.0"
+          INPUT_VERSION: "0.6.0"
           INPUT_COMMENT: "false"
           GITHUB_ACTION_PATH: ${{ github.workspace }}
         run: |

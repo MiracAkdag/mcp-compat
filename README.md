@@ -1,10 +1,28 @@
 # MCP `tools/list` breaking-change checker
 
+[![CI](https://github.com/MiracAkdag/mcp-compat/actions/workflows/ci.yml/badge.svg)](https://github.com/MiracAkdag/mcp-compat/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/MiracAkdag/mcp-compat)](https://github.com/MiracAkdag/mcp-compat/releases)
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Corpus](https://img.shields.io/badge/corpus-29%20snapshots%20%C2%B7%200%20unledgered-2ea44f)](docs/corpus-report.md)
+
 Ajv-certified witness payloads. Yesterday's caller, today's catalog.
 
-`mcp-catalog-compat` captures a live MCP `tools/list` catalog or reads a saved one, then classifies every change as **breaking**, **review**, or **compatible**. A tool rename, a newly required argument, or a narrowed enum does not produce a compiler error. The agent calls the old shape and fails in the session.
+`mcp-catalog-compat` reads a saved MCP `tools/list` catalog or captures a live one, then classifies every change as **breaking**, **review**, or **compatible**. A tool rename, a newly required argument, or a narrowed enum does not produce a compiler error. The agent calls the old shape and fails in the session.
 
-A failing compare looks like this. This is Context7 `1.0.33` → `2.0.0` from the committed corpus:
+![mcp-catalog-compat terminal demo](assets/demo.svg)
+
+The repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The CLI is `mcp-catalog-compat`. npm publishing is pending. The working public install path is GitHub `--package=`.
+
+```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat demo
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat demo breaking
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json traces.jsonl
+```
+
+`demo` and `compare corpus/pairs/...` resolve catalogs bundled with the package. `snapshot` and `check` list `tools/list`. They do not call tools. Everything after `--` is the server argv and is never parsed as a checker flag.
+
+A failing compare of Context7 `1.0.33` → `2.0.0` from the committed corpus:
 
 ```text
 mcp-catalog-compat  2 baseline tools, 2 candidate tools
@@ -31,40 +49,28 @@ COMPATIBLE TOOL_ADDED query-docs /tools/query-docs
 
 ## Real catalogs this checker already fails
 
-Committed historical pairs, compared with the v0.5.0 engine:
+Committed historical pairs:
 
 | Pair | Counts | What yesterday's caller loses |
 | --- | --- | --- |
-| Playwright MCP `0.0.71` → `0.0.72` | 3 breaking, 2 review, 2 compatible | `browser_run_code` is gone (`TOOL_REMOVED`). `browser_network_requests` drops `requestBody` and `requestHeaders` under `additionalProperties: false`. |
-| Chrome DevTools MCP `1.7.0` → `1.8.0` | 27 breaking, 10 review, 2 compatible | Page-scoped tools such as `click` now require `pageId`. |
+| Playwright MCP `0.0.71` → `0.0.72` | 3 breaking, 2 review, 2 compatible | `browser_run_code` is gone (`TOOL_REMOVED`). `browser_network_requests` drops `requestBody` and `requestHeaders` under `additionalProperties: false`. Certified witness: `{"static":true,"requestBody":true,"requestHeaders":true}`. |
+| Chrome DevTools MCP `1.7.0` → `1.8.0` | 27 breaking, 10 review, 2 compatible | Page-scoped tools such as `click` now require `pageId`. Certified witness: `{"uid":""}`. |
 | Context7 `1.0.33` → `2.0.0` | 2 breaking, 2 review, 1 compatible | `get-library-docs` is gone. `resolve-library-id` now requires `query`. Certified witness: `{"libraryName":""}`. |
+| Python `mcp-server-git` `2026.7.10` → `2026.12.25` | 5 breaking, 9 review, 3 compatible | `git_add.files` gains `minItems: 1`. `git_log.max_count` gains `minimum: 1`. Certified witnesses include `{"repo_path":"","files":[]}` and `{"repo_path":"","max_count":0}`. |
 | GitHub MCP `@modelcontextprotocol/server-github@2025.4.8` → official `github-mcp-server@2.4.2` | 29 breaking, 101 review, 83 compatible | Nine old names disappear (`create_issue`, `get_issue`, `get_pull_request`, …). New names such as `issue_read` are `TOOL_ADDED`. |
 
 Case studies: [docs/mcp-tool-renamed.md](docs/mcp-tool-renamed.md), [docs/required-parameter-added.md](docs/required-parameter-added.md). Pin counts: [docs/corpus-report.md](docs/corpus-report.md).
 
-## Install and run
+## Replay recorded agent calls
 
-The CLI name is `mcp-catalog-compat`. Source lives at [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-compat). The npm package `mcp-catalog-compat` is unpublished; install from a clone or from GitHub.
+`replay <catalog> <traces>` checks real recorded `tools/call` arguments against a catalog. It answers which of yesterday's agent calls break on today's tools. Validation is offline Ajv. The command never starts a server and never executes a tool.
 
-```bash
-git clone https://github.com/MiracAkdag/mcp-compat.git
-cd mcp-compat
-npm ci
-node dist/cli.js compare examples/baseline.json examples/breaking.json
-node dist/cli.js compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
-```
-
-`dist/` is committed. After a release tag exists, pin that tag or a commit SHA. Until then, run the commit you cloned.
+Chrome DevTools MCP `1.7.0` accepted `click` with `{ "uid": "1_1" }`. Version `1.8.0` requires `pageId`, so the same recorded call is `BROKEN INVALID_ARGUMENTS`. Playwright MCP `0.0.71` accepted `browser_run_code`; `0.0.72` removed that name, so the recorded call is `BROKEN TOOL_REMOVED`. Guide: [docs/replay.md](docs/replay.md).
 
 ```bash
-node dist/cli.js demo
-node dist/cli.js demo breaking
-node dist/cli.js demo live
-node dist/cli.js snapshot --out mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
-node dist/cli.js check mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/playwright-mcp@0.0.72.json traces.json
 ```
-
-`demo`, `compare examples/...`, and `compare corpus/pairs/...` resolve fixtures bundled with the package. `snapshot` and `check` list `tools/list`. They do not call tools. Everything after `--` is the server argv and is never parsed as a checker flag.
 
 ## Directional split
 
@@ -83,9 +89,9 @@ Input schemas are judged from the caller: the new server must still accept every
 ### `compare` with certified witnesses
 
 ```bash
-node dist/cli.js compare baseline.json candidate.json
-node dist/cli.js compare baseline.json candidate.json --json
-node dist/cli.js compare baseline.json candidate.json --sarif
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json --json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json --sarif
 ```
 
 Each breaking schema finding can carry a witness. Certification is Ajv, not the checker's own walker.
@@ -95,7 +101,7 @@ Each breaking schema finding can carry a witness. Certification is Ajv, not the 
 A pull request can edit the working-tree lockfile and hide a break. `--against` loads the baseline from a git ref and never writes that file:
 
 ```bash
-node dist/cli.js check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
 ```
 
 `--against origin/main` uses the path of the baseline argument. The Action input `base-ref` forwards the same flag. See [docs/ci.md](docs/ci.md).
@@ -105,7 +111,7 @@ node dist/cli.js check mcp-tools.json --against origin/main:mcp-tools.json -- no
 Waivers need `rule`, `owner`, `expires`, and `reason`. Optional `tool`, `path`, and `adr`. Wildcard `*` is rejected. An expired waiver becomes `WAIVER_EXPIRED` (`breaking`) so CI fails closed.
 
 ```bash
-node dist/cli.js check mcp-tools.json --policy mcp-compat.policy.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --policy mcp-compat.policy.json -- node server.js
 ```
 
 Schema: [schemas/policy.v1.schema.json](schemas/policy.v1.schema.json).
@@ -113,15 +119,15 @@ Schema: [schemas/policy.v1.schema.json](schemas/policy.v1.schema.json).
 ### `ledger` and `explain`
 
 ```bash
-node dist/cli.js ledger
-node dist/cli.js explain REQUIRED_ADDED
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat ledger
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat explain REQUIRED_ADDED
 ```
 
-`ledger` prints `COMPLETENESS_LEDGER`: every JSON Schema keyword and MCP catalog field the engine knows, with status `proven` / `witnessed` / `review` / `annotation` / `excluded`. Current summary: proven 11, witnessed 37, review 18, annotation 10, excluded 12.
+`ledger` prints `COMPLETENESS_LEDGER`: every JSON Schema keyword and MCP catalog field the engine knows, with status `proven` / `witnessed` / `review` / `annotation` / `excluded`. Current summary: proven 11, witnessed 37, review 19, annotation 10, excluded 12.
 
 ### GitHub Action
 
-The Action runs the committed self-contained `dist/cli.js`. Consuming workflows do not run `npm ci`.
+The Action runs the committed self-contained `dist/cli.js`. Consuming workflows skip `npm ci`.
 
 ```yaml
 on: pull_request
@@ -136,7 +142,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MiracAkdag/mcp-compat@<commit-sha>
+      - uses: MiracAkdag/mcp-compat@v0.6.0
         with:
           baseline: mcp-tools.json
           command: node server.js
@@ -146,36 +152,69 @@ jobs:
           sarif-file: mcp-compat.sarif
 ```
 
-Pin `uses:` to a full commit SHA. Major tags can move. Sticky pull-request comments stay off unless `comment: true`; fork PRs never get a write comment. Trigger with `pull_request`, never `pull_request_target`. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) and delete the `if: false` guard.
+Pin `uses:` to a full commit SHA for the strongest supply-chain pin. `v0.6.0` is the release tag. Major tags can move. Sticky pull-request comments stay off unless `comment: true`; fork PRs never get a write comment. Trigger with `pull_request`, never `pull_request_target`. Copy [`.github/workflows/example-mcp-compat.yml`](.github/workflows/example-mcp-compat.yml) and delete the `if: false` guard.
 
-### Consumer drift
+### Weekly drift observatory
 
-The same `snapshot` / `check` loop works on a third-party server you consume, not only on a server you author. Capture the catalog the client used yesterday, commit it, then fail CI or a cron job when today's published server is no longer callable. Example cron recipe: [docs/ci.md](docs/ci.md).
+[`.github/workflows/corpus-drift.yml`](.github/workflows/corpus-drift.yml) re-checks the pinned public HTTP catalogs every Monday at 06:00 UTC, and on `workflow_dispatch`. The job runs `check` only. It never rewrites `corpus/` and never commits. Permissions stay `contents: read`. The same `snapshot` / `check` loop works on a third-party server you consume: capture yesterday's catalog, commit it, then fail CI or a cron job when today's published server is no longer callable. Example cron recipe: [docs/ci.md](docs/ci.md).
+
+## Verification
+
+Schema-compare soundness is a **sample oracle**, not a proof of universal JSON Schema containment.
+
+The seeded dual-strategy campaign (`node scripts/fuzz-oracle.mjs`, seed `0x5eed2026`) currently reports:
+
+- sample oracle, **114 Ajv-confirmed breaks / 1000 pairs** (600 input + 400 output, 30 mixed-dialect)
+- **0 observed silent FNs under that oracle**
+- 0 false witnesses, 0 decidable misses
+- witness certification 171 / 173 breaking findings (98.8%)
+
+The oracle compiles each original schema with Ajv under that schema's own `$schema` dialect. An Ajv-confirmed input break (`old` accepts, `new` rejects) or output break (`new` accepts, `old` rejects) must not be reported as `compatible`. This does not prove universal JSON Schema containment. Labeled corpus pairs and the completeness ledger live in [docs/corpus-report.md](docs/corpus-report.md).
+
+## From source
+
+Clone when you need a local checkout. Public use does not require it.
+
+```bash
+git clone https://github.com/MiracAkdag/mcp-compat.git
+cd mcp-compat
+npm ci
+node dist/cli.js compare examples/baseline.json examples/breaking.json
+node dist/cli.js compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
+node dist/cli.js demo
+node dist/cli.js demo breaking
+node dist/cli.js demo live
+node dist/cli.js snapshot --out mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+node dist/cli.js check mcp-tools.json -- npx -y @modelcontextprotocol/server-everything
+```
+
+`dist/` is committed. Pin a release tag or a commit SHA.
 
 ## What this is not
 
-- Not a security scanner for prompt injection.
-- Not a YAML test runner that calls tools.
-- Not a replacement for MCP Inspector.
+- A security scanner for prompt injection.
+- A YAML test runner that calls tools.
+- A replacement for MCP Inspector.
 
 `behavior` is opt-in: dry-run by default, and it calls tools only with `--call` plus an explicit `--allow` list. `readOnlyHint` is not permission.
 
 ## Commands
 
 ```bash
-node dist/cli.js compare baseline.json candidate.json
-node dist/cli.js snapshot --out baseline.json -- node server.js
-node dist/cli.js snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
-node dist/cli.js check baseline.json -- node server.js
-node dist/cli.js check baseline.json --http https://example.com/mcp
-node dist/cli.js update baseline.json -- node server.js
-node dist/cli.js host baseline.json candidate.json --host claude-code --server-key notes
-node dist/cli.js behavior --allow search_notes -- node server.js
-node dist/cli.js ledger
-node dist/cli.js explain TOOL_REMOVED
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare baseline.json candidate.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay catalog.json traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat snapshot --out baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat snapshot --http https://example.com/mcp --header "Authorization: Bearer …"
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check baseline.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat update baseline.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat host baseline.json candidate.json --host claude-code --server-key notes
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat behavior --allow search_notes -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat ledger
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat explain TOOL_REMOVED
 ```
 
-Accepted catalog files: `{ "tools": [ ... ] }`, a JSON-RPC `tools/list` response, a bare tool array, or a lockfile written by `snapshot`.
+Accepted catalog files: `{ "tools": [ ... ] }`, a JSON-RPC `tools/list` response, a bare tool array, or a lockfile written by `snapshot`. Traces: a JSON array, `{ "traces": [ ... ] }`, or JSONL. Schema: [schemas/traces.v1.schema.json](schemas/traces.v1.schema.json).
 
 Exit codes: `0` pass, `1` findings at the fail level, `2` bad input or capture failure.
 
@@ -219,11 +258,11 @@ const result = compareTools(loadToolsFile("baseline.json"), live.tools);
 
 `host` assembles the catalog a named client would present, then runs the same compare. See [docs/host.md](docs/host.md) and [docs/behavior.md](docs/behavior.md).
 
-JSON Schemas for the lockfile, policy file, and JSON report live in [schemas/](schemas/). Security reports: [SECURITY.md](SECURITY.md). Contribution rules, including the witness process for false negatives: [CONTRIBUTING.md](CONTRIBUTING.md).
+JSON Schemas for the lockfile, policy file, traces, and JSON report live in [schemas/](schemas/). Security reports: [SECURITY.md](SECURITY.md). Contribution rules, including the witness process for false negatives: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 A local playground pastes two catalogs and runs the same engine: `npm run build && npm run playground`, then open `http://127.0.0.1:4173`.
 
-Recorded fixture output: [docs/demo.md](docs/demo.md). Finding ids: [docs/rules.md](docs/rules.md).
+Recorded fixture output: [docs/demo.md](docs/demo.md). Finding ids: [docs/rules.md](docs/rules.md). Replay: [docs/replay.md](docs/replay.md).
 
 ## License
 

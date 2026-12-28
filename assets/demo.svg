@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="420" viewBox="0 0 820 420" role="img" aria-labelledby="demoTitle demoDesc">
+  <title id="demoTitle">mcp-catalog-compat terminal demo</title>
+  <desc id="demoDesc">Context7 1.0.33 to 2.0.0 compare prints BREAKING TOOL_REMOVED and BREAKING REQUIRED_ADDED with a certified witness. Replay catches recorded agent call arguments offline.</desc>
+  <rect width="820" height="420" rx="12" fill="#0d1117"/>
+  <rect x="1" y="1" width="818" height="418" rx="11" fill="none" stroke="#30363d"/>
+  <rect width="820" height="40" rx="12" fill="#161b22"/>
+  <rect y="28" width="820" height="12" fill="#161b22"/>
+  <circle cx="22" cy="20" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="20" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="20" r="6" fill="#27c93f"/>
+  <text x="410" y="25" text-anchor="middle" fill="#e6edf3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="13">mcp-catalog-compat — tools/list breaking-change checker</text>
+  <text x="20" y="64" fill="#79c0ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">$ mcp-catalog-compat compare corpus/pairs/context7-mcp@1.0.33.json \</text>
+  <text x="20" y="82" fill="#79c0ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">    corpus/pairs/context7-mcp@2.0.0.json</text>
+  <text x="20" y="108" fill="#e6edf3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">mcp-catalog-compat  2 baseline tools, 2 candidate tools</text>
+  <text x="20" y="126" fill="#e6edf3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">2 breaking, 2 review, 1 compatible</text>
+  <text x="20" y="152" fill="#ff7b72" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">BREAKING TOOL_REMOVED get-library-docs /tools/get-library-docs</text>
+  <text x="20" y="170" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">  Tool "get-library-docs" is missing from the candidate.</text>
+  <text x="20" y="196" fill="#ff7b72" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">BREAKING REQUIRED_ADDED resolve-library-id /tools/resolve-library-id/inputSchema/properties/query</text>
+  <text x="20" y="214" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">  Property "query" is now required. Callers that omit it will fail.</text>
+  <text x="20" y="232" fill="#ffa657" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">  witness (certified): {"libraryName":""}</text>
+  <text x="20" y="250" fill="#ffa657" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">  proof: witness</text>
+  <text x="20" y="276" fill="#d29922" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">REVIEW DESCRIPTION_CHANGED resolve-library-id /tools/resolve-library-id/description</text>
+  <text x="20" y="294" fill="#d29922" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">REVIEW LAUNCH_PROFILE_CHANGED /launch</text>
+  <text x="20" y="312" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12.5">COMPATIBLE TOOL_ADDED query-docs /tools/query-docs</text>
+  <rect x="16" y="336" width="788" height="68" rx="8" fill="#0f2419" stroke="#238636"/>
+  <text x="32" y="362" fill="#3fb950" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="13">replay  recorded tools/call arguments, checked offline</text>
+  <text x="32" y="384" fill="#7ee787" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, Liberation Mono, monospace" font-size="12">Catches real broken agent call arguments against today's catalog. Zero live tool execution.</text>
+</svg>

@@ -1,0 +1,175 @@
+{
+  "capturedAt": "2026-12-28T02:01:59.320Z",
+  "timeoutMs": 60000,
+  "chains": [
+    {
+      "id": "mcp-server-git",
+      "name": "mcp-server-git",
+      "package": "mcp-server-git",
+      "registry": "pypi",
+      "language": "python",
+      "transport": "stdio",
+      "versions": [
+        "2026.11.27",
+        "2026.12.5",
+        "2026.12.11",
+        "2026.12.18",
+        "2026.12.25"
+      ],
+      "snapshots": [
+        {
+          "name": "mcp-server-git",
+          "package": "mcp-server-git",
+          "version": "2026.11.27",
+          "publishedAt": "2026-11-27T09:53:30.785400Z",
+          "file": "python-mcp-server-git@2026.11.27.json",
+          "era": "modern",
+          "protocolVersion": "2026-07-28",
+          "toolCount": 14,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "python",
+          "launch": ["uvx", "mcp-server-git==2026.11.27"]
+        },
+        {
+          "name": "mcp-server-git",
+          "package": "mcp-server-git",
+          "version": "2026.12.5",
+          "publishedAt": "2026-12-05T09:10:51.567962Z",
+          "file": "python-mcp-server-git@2026.12.5.json",
+          "era": "modern",
+          "protocolVersion": "2026-07-28",
+          "toolCount": 14,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "python",
+          "launch": ["uvx", "mcp-server-git==2026.12.5"]
+        },
+        {
+          "name": "mcp-server-git",
+          "package": "mcp-server-git",
+          "version": "2026.12.11",
+          "publishedAt": "2026-12-11T08:29:22.647337Z",
+          "file": "python-mcp-server-git@2026.12.11.json",
+          "era": "modern",
+          "protocolVersion": "2026-07-28",
+          "toolCount": 14,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "python",
+          "launch": ["uvx", "mcp-server-git==2026.12.11"]
+        },
+        {
+          "name": "mcp-server-git",
+          "package": "mcp-server-git",
+          "version": "2026.12.18",
+          "publishedAt": "2026-12-18T07:20:01.454815Z",
+          "file": "python-mcp-server-git@2026.12.18.json",
+          "era": "modern",
+          "protocolVersion": "2026-07-28",
+          "toolCount": 15,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "python",
+          "launch": ["uvx", "mcp-server-git==2026.12.18"]
+        },
+        {
+          "name": "mcp-server-git",
+          "package": "mcp-server-git",
+          "version": "2026.12.25",
+          "publishedAt": "2026-12-25T23:46:38.437856Z",
+          "file": "python-mcp-server-git@2026.12.25.json",
+          "era": "modern",
+          "protocolVersion": "2026-07-28",
+          "toolCount": 15,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "python",
+          "launch": ["uvx", "mcp-server-git==2026.12.25"]
+        }
+      ]
+    },
+    {
+      "id": "playwright-mcp",
+      "name": "@playwright/mcp",
+      "package": "@playwright/mcp",
+      "registry": "npm",
+      "language": "js/ts",
+      "transport": "stdio",
+      "versions": ["0.0.84", "0.0.85", "0.0.86", "0.0.87", "0.0.88"],
+      "snapshots": [
+        {
+          "name": "@playwright/mcp",
+          "package": "@playwright/mcp",
+          "version": "0.0.84",
+          "publishedAt": "2026-10-31T15:22:22.918Z",
+          "file": "playwright-mcp@0.0.84.json",
+          "era": "legacy",
+          "protocolVersion": "2025-11-25",
+          "toolCount": 25,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "js/ts",
+          "launch": ["npx", "-y", "@playwright/mcp@0.0.84"]
+        },
+        {
+          "name": "@playwright/mcp",
+          "package": "@playwright/mcp",
+          "version": "0.0.85",
+          "publishedAt": "2026-11-09T18:31:27.422Z",
+          "file": "playwright-mcp@0.0.85.json",
+          "era": "legacy",
+          "protocolVersion": "2025-11-25",
+          "toolCount": 25,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "js/ts",
+          "launch": ["npx", "-y", "@playwright/mcp@0.0.85"]
+        },
+        {
+          "name": "@playwright/mcp",
+          "package": "@playwright/mcp",
+          "version": "0.0.86",
+          "publishedAt": "2026-11-18T18:54:16.868Z",
+          "file": "playwright-mcp@0.0.86.json",
+          "era": "legacy",
+          "protocolVersion": "2025-11-25",
+          "toolCount": 25,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "js/ts",
+          "launch": ["npx", "-y", "@playwright/mcp@0.0.86"]
+        },
+        {
+          "name": "@playwright/mcp",
+          "package": "@playwright/mcp",
+          "version": "0.0.87",
+          "publishedAt": "2026-12-10T23:05:19.156Z",
+          "file": "playwright-mcp@0.0.87.json",
+          "era": "legacy",
+          "protocolVersion": "2025-11-25",
+          "toolCount": 25,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "js/ts",
+          "launch": ["npx", "-y", "@playwright/mcp@0.0.87"]
+        },
+        {
+          "name": "@playwright/mcp",
+          "package": "@playwright/mcp",
+          "version": "0.0.88",
+          "publishedAt": "2026-12-17T23:32:35.159Z",
+          "file": "playwright-mcp@0.0.88.json",
+          "era": "legacy",
+          "protocolVersion": "2025-11-25",
+          "toolCount": 25,
+          "capturedAt": "2026-12-28T02:01:59.320Z",
+          "transport": "stdio",
+          "language": "js/ts",
+          "launch": ["npx", "-y", "@playwright/mcp@0.0.88"]
+        }
+      ]
+    }
+  ],
+  "skipped": []
+}

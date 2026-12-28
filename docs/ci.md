@@ -2,27 +2,33 @@
 
 Pin yesterday's catalog in git. On every pull request, check today's server against that file. Fail the job when a yesterday caller can no longer call today's tools.
 
-The CLI name is `mcp-catalog-compat`. The GitHub repository is `MiracAkdag/mcp-compat`. The npm package is unpublished. From a clone, the binary is `node dist/cli.js`.
+The CLI name is `mcp-catalog-compat`. The GitHub repository is `MiracAkdag/mcp-compat`. The npm package is unpublished. Public installs use:
+
+```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json -- node server.js
+```
+
+From a clone, the binary is `node dist/cli.js`.
 
 ## Commit a baseline
 
 Capture the catalog on a developer machine, then commit the file:
 
 ```bash
-node dist/cli.js snapshot --out mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
 git add mcp-tools.json
 git commit -m "Record MCP tools/list baseline"
 ```
 
-`snapshot` writes a canonical lockfile. Commit that file. Do not generate it in CI.
+`snapshot` writes a canonical lockfile. Commit that file. Generate it on a developer machine, then commit the file.
 
 ## Run check, never rewrite
 
 CI runs `check` against a baseline and the pull request's server:
 
 ```bash
-node dist/cli.js check mcp-tools.json -- node server.js
-node dist/cli.js check mcp-tools.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
 ```
 
 `check` lists `tools/list` and compares. It does not call tools. It does not write `mcp-tools.json`.
@@ -30,12 +36,12 @@ node dist/cli.js check mcp-tools.json --http https://example.com/mcp
 A pull request can also edit `mcp-tools.json` and make the working-tree file match today's catalog. That is lockfile gaming. Load the baseline from git instead:
 
 ```bash
-node dist/cli.js check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
 ```
 
 `--against origin/main` uses the baseline argument as the repository path. The working tree is not modified. Fetch enough history for that ref (`fetch-depth: 0` on `actions/checkout`).
 
-Never run `snapshot` or `update` in CI. Those commands rewrite the baseline. `snapshot --out` and `update` refuse to write when any of these environment variables is set to a truthy value: `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `JENKINS_URL`, `BUILDKITE`, `GITLAB_CI`, `CIRCLECI`. Empty, `false`, and `0` do not count as set.
+`snapshot` and `update` rewrite the baseline, so they belong on a developer machine. Both commands refuse to write when any of these environment variables is set to a truthy value: `CI`, `GITHUB_ACTIONS`, `TF_BUILD`, `JENKINS_URL`, `BUILDKITE`, `GITLAB_CI`, `CIRCLECI`. GitHub-hosted runners set `GITHUB_ACTIONS=true` and typically `CI=true`. Empty, `false`, and `0` do not count as set. The lookup is case-insensitive, so `github_actions=true` also refuses the write.
 
 After a reviewed change, update the baseline on a developer machine and commit it with the server change.
 
@@ -64,7 +70,7 @@ Commit `mcp-compat.policy.json` when a known finding must stay waived for a boun
 Required waiver fields: `rule`, `owner`, `expires`, `reason`. Optional: `tool`, `path`, `adr`. Wildcard `rule: "*"` is rejected. `expires` is `YYYY-MM-DD` (end of that UTC day) or a full ISO timestamp.
 
 ```bash
-node dist/cli.js check mcp-tools.json --policy mcp-compat.policy.json --against origin/main:mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat check mcp-tools.json --policy mcp-compat.policy.json --against origin/main:mcp-tools.json -- node server.js
 ```
 
 An expired waiver becomes `WAIVER_EXPIRED` (`breaking`). CI fails closed until the waiver is renewed or removed. Schema: [../schemas/policy.v1.schema.json](../schemas/policy.v1.schema.json).
@@ -73,7 +79,7 @@ An expired waiver becomes `WAIVER_EXPIRED` (`breaking`). CI fails closed until t
 
 ## GitHub Action
 
-The Action runs the committed self-contained `dist/cli.js` from the Action checkout. Consuming workflows do not run `npm ci` and do not contact the npm registry when that file is present.
+The Action runs the committed self-contained `dist/cli.js` from the Action checkout. Consuming workflows skip `npm ci` and skip the npm registry when that file is present.
 
 ```yaml
 on: pull_request
@@ -88,7 +94,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MiracAkdag/mcp-compat@0123456789abcdef0123456789abcdef01234567
+      - uses: MiracAkdag/mcp-compat@v0.6.0
         with:
           baseline: mcp-tools.json
           command: node server.js
@@ -99,7 +105,7 @@ jobs:
           strict-hash: "false"
 ```
 
-Replace the SHA with the commit you intend to run. Pin `actions/checkout` and `actions/setup-node` to SHAs as well. A moving major tag is a weaker pin.
+Pin `uses:` to a full commit SHA for the strongest supply-chain pin. `v0.6.0` is the release tag shown here. Pin `actions/checkout` and `actions/setup-node` to SHAs as well. A moving major tag is a weaker pin.
 
 | Input | Role |
 | --- | --- |
@@ -120,7 +126,26 @@ Use `url` instead of `command` when the server is Streamable HTTP.
 
 Keep `permissions.contents: read` unless a same-repository comment needs `pull-requests: write`. Sticky comments stay off unless `comment: true`. Fork PRs never receive a write comment.
 
-Trigger with `pull_request`. Do not use `pull_request_target`.
+Trigger with `pull_request`. Keep the workflow on `pull_request`.
+
+## Weekly corpus drift observatory
+
+This repository re-checks its pinned public HTTP catalogs on a schedule:
+
+```yaml
+# .github/workflows/corpus-drift.yml
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+```
+
+The job runs `node scripts/drift-check.mjs --http`, writes `drift-report.md` and `drift-report.json`, appends the Markdown report to the job summary, and uploads both files as artifacts. `check` lists `tools/list`. The workflow never rewrites `corpus/` and never commits. A breaking upstream drift fails the job (`exit 1`). `workflow_dispatch` runs the same check on demand.
+
+Consumers who copy the workflow should pin `actions/checkout`, `actions/setup-node`, and `actions/upload-artifact` to full commit SHAs.
 
 ## Consumer drift
 
@@ -140,25 +165,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@0123456789abcdef0123456789abcdef01234567
+      - uses: MiracAkdag/mcp-compat@v0.6.0
         with:
           baseline: vendor-mcp-tools.json
           command: npx -y some-published-mcp-server
           fail-on: breaking
 ```
 
-The job fails when yesterday's caller can no longer call today's published catalog. Do not rewrite `vendor-mcp-tools.json` from the workflow.
+The job fails when yesterday's caller can no longer call today's published catalog. Keep `vendor-mcp-tools.json` committed. Update it on a developer machine after a reviewed catalog change.
+
+To check recorded agent arguments as well as the catalog, run `replay` against a local traces file. Replay is offline and never calls a tool. See [replay.md](replay.md).
 
 ## Fork pull requests
 
-Fork pull requests do not receive repository secrets. They also should not receive a write token.
+Fork pull requests receive a read token. They receive neither repository secrets nor a write token.
 
 - The job still checks out the pull request, starts or points at that revision's server, and runs `check`.
 - Findings can go to the job summary and the check run.
-- Do not post a pull request comment from a fork.
-- Do not pass `Authorization` headers or other secrets into a fork job.
+- Keep pull request comments off for a fork.
+- Keep `Authorization` headers and other secrets out of a fork job.
 
-Untrusted tool names and descriptions are data. Reports must not turn that text into workflow commands.
+Untrusted tool names and descriptions are data. Reports must keep that text out of workflow commands.
 
 ## Default fail level
 
@@ -173,11 +200,8 @@ Untrusted tool names and descriptions are data. Reports must not turn that text 
 
 Exit codes: `0` pass, `1` findings at the fail level, `2` could not run.
 
-## What CI does not do
+## What CI does
 
-- It does not rewrite the committed baseline.
-- It does not call tools.
-- It does not replace MCP Inspector.
-- It does not scan descriptions for prompt injection.
-
-Capture and protocol details: [live-capture.md](live-capture.md). Verdicts: [compatibility.md](compatibility.md).
+- It checks today's catalog against the committed baseline.
+- It lists `tools/list`.
+- Capture and protocol details: [live-capture.md](live-capture.md). Verdicts: [compatibility.md](compatibility.md). Replay: [replay.md](replay.md).

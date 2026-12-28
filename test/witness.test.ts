@@ -180,6 +180,50 @@ describe("certified schema witnesses", () => {
     expect(breakingOf(compare({ type: "string" }, { type: "string", items: { type: "number" } }))).toEqual([]);
   });
 
+  it("does not treat output additionalProperties true to a schema as breaking when unevaluatedProperties stays false", () => {
+    const baseline = {
+      type: "object",
+      properties: { id: { type: "object" }, name: { type: "object" }, a: { type: "string" } },
+      additionalProperties: true,
+      unevaluatedProperties: false,
+    };
+    const candidate = {
+      type: "object",
+      properties: { id: { type: "object" }, name: { type: "object" }, a: { type: "string" } },
+      additionalProperties: { type: "string" },
+      unevaluatedProperties: false,
+    };
+    expect(isValidAgainst(baseline, { id: {}, name: {}, __mcp_compat_extra__: 1, a: "ok" })).toBe(true);
+    expect(isValidAgainst(candidate, { id: {}, name: {}, __mcp_compat_extra__: 1, a: "ok" })).toBe(false);
+    expect(isValidAgainst(candidate, { id: {}, name: {}, extra: "ok", a: "ok" })).toBe(true);
+    expect(breakingOf(compare(baseline, candidate, "output"))).toEqual([]);
+    expect(
+      compare(baseline, candidate, "output").some(
+        (finding) => finding.code === "OUTPUT_ADDITIONAL_PROPERTIES_OPENED",
+      ),
+    ).toBe(false);
+
+    const inputFinding = expectCertifiedBreaking(compare(baseline, candidate), "ADDITIONAL_PROPERTIES_NARROWED");
+    expect(isValidAgainst(baseline, inputFinding.witness)).toBe(true);
+    expect(isValidAgainst(candidate, inputFinding.witness)).toBe(false);
+  });
+
+  it("still flags output additionalProperties false or schema to true or omitted as breaking", () => {
+    const closed = { type: "object", properties: { a: { type: "string" } }, additionalProperties: false };
+    const schema = { type: "object", properties: { a: { type: "string" } }, additionalProperties: { type: "string" } };
+    const opened = { type: "object", properties: { a: { type: "string" } }, additionalProperties: true };
+    const omitted = { type: "object", properties: { a: { type: "string" } } };
+
+    const falseToTrue = expectCertifiedBreaking(compare(closed, opened, "output"), "OUTPUT_ADDITIONAL_PROPERTIES_OPENED");
+    expect(falseToTrue.witnessDirection).toBe("output-violated");
+    expect(isValidAgainst(opened, falseToTrue.witness)).toBe(true);
+    expect(isValidAgainst(closed, falseToTrue.witness)).toBe(false);
+
+    expectCertifiedBreaking(compare(closed, omitted, "output"), "OUTPUT_ADDITIONAL_PROPERTIES_OPENED");
+    expectCertifiedBreaking(compare(schema, opened, "output"));
+    expectCertifiedBreaking(compare(schema, omitted, "output"));
+  });
+
   it("treats additionalProperties false and unevaluatedProperties false as equivalent on a flat object", () => {
     const closed = { type: "object", properties: { a: { type: "string" } }, additionalProperties: false };
     const unevaluated = { type: "object", properties: { a: { type: "string" } }, unevaluatedProperties: false };
