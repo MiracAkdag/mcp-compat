@@ -17,10 +17,15 @@ The repository is [MiracAkdag/mcp-compat](https://github.com/MiracAkdag/mcp-comp
 npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat demo
 npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat demo breaking
 npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json traces.jsonl
 ```
 
 `demo` and `compare corpus/pairs/...` resolve catalogs bundled with the package. `snapshot` and `check` list `tools/list`. They do not call tools. Everything after `--` is the server argv and is never parsed as a checker flag.
+
+`replay` resolves both bundled `<catalog>` and bundled `examples/traces.jsonl` from any empty directory (or reads a local traces file from your working directory):
+
+```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
+```
 
 A failing compare of Context7 `1.0.33` → `2.0.0` from the committed corpus:
 
@@ -67,9 +72,17 @@ Case studies: [docs/mcp-tool-renamed.md](docs/mcp-tool-renamed.md), [docs/requir
 
 Chrome DevTools MCP `1.7.0` accepted `click` with `{ "uid": "1_1" }`. Version `1.8.0` requires `pageId`, so the same recorded call is `BROKEN INVALID_ARGUMENTS`. Playwright MCP `0.0.71` accepted `browser_run_code`; `0.0.72` removed that name, so the recorded call is `BROKEN TOOL_REMOVED`. Guide: [docs/replay.md](docs/replay.md).
 
+[`examples/traces.jsonl`](examples/traces.jsonl) holds that `click` call and a `navigate_page` call. With that file in your working directory, both calls are `ok` on `1.7.0` (exit `0`) and both are `BROKEN INVALID_ARGUMENTS` on `1.8.0` (exit `1`):
+
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json traces.jsonl
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/playwright-mcp@0.0.72.json traces.json
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.7.0.json examples/traces.jsonl
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
+```
+
+For your own recordings, pass your local traces file:
+
+```bash
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0 mcp-catalog-compat replay corpus/pairs/playwright-mcp@0.0.72.json my-traces.json
 ```
 
 ## Directional split
@@ -167,7 +180,7 @@ The seeded dual-strategy campaign (`node scripts/fuzz-oracle.mjs`, seed `0x5eed2
 - sample oracle, **114 Ajv-confirmed breaks / 1000 pairs** (600 input + 400 output, 30 mixed-dialect)
 - **0 observed silent FNs under that oracle**
 - 0 false witnesses, 0 decidable misses
-- witness certification 171 / 173 breaking findings (98.8%)
+- witness certification 171/171 breaking findings (100.0%)
 
 The oracle compiles each original schema with Ajv under that schema's own `$schema` dialect. An Ajv-confirmed input break (`old` accepts, `new` rejects) or output break (`new` accepts, `old` rejects) must not be reported as `compatible`. This does not prove universal JSON Schema containment. Labeled corpus pairs and the completeness ledger live in [docs/corpus-report.md](docs/corpus-report.md).
 
@@ -181,6 +194,7 @@ cd mcp-compat
 npm ci
 node dist/cli.js compare examples/baseline.json examples/breaking.json
 node dist/cli.js compare corpus/pairs/context7-mcp@1.0.33.json corpus/pairs/context7-mcp@2.0.0.json
+node dist/cli.js replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
 node dist/cli.js demo
 node dist/cli.js demo breaking
 node dist/cli.js demo live

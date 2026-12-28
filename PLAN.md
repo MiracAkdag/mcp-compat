@@ -6,17 +6,17 @@ This file is the public engineering roadmap. Shipped behavior is documented in t
 
 ## Status: v0.6.0
 
-v0.5.0 shipped directional compare, Ajv-certified witnesses, `--against`, fail-closed `--policy` waivers, `ledger` / `explain`, the self-contained GitHub Action, and the pinned 29-snapshot corpus. Tag `v0.5.0` is on GitHub. The latest GitHub release is `v0.5.0` until `v0.6.0` is tagged.
+The latest GitHub release is `v0.6.0`, and `package.json` reads `0.6.0`. [CI run 52212904676](https://github.com/MiracAkdag/mcp-compat/actions/runs/52212904676) on `main` is green across all 9 jobs.
 
-The v0.6.0 tree adds:
+v0.6.0 adds:
 
 - Offline `replay <catalog> <traces>` of recorded `tools/call` arguments against a catalog, with zero live tool execution
 - Weekly corpus drift observatory (`.github/workflows/corpus-drift.yml`) that re-checks pinned public HTTP catalogs and never rewrites `corpus/`
 - Consecutive-release chains under `corpus/chains/` so upgrade hops are measured across adjacent published versions, not only one-hop majors
 - Dual-strategy seeded Ajv fuzzer: 1000 pairs (600 input + 400 output, 30 mixed-dialect), grammar sampler plus adversarial boundary samples
-- Honest sample-oracle reporting: Ajv-confirmed breaks / pairs, 0 observed silent FNs under that oracle, with the caveat that this does not prove universal JSON Schema containment
+- Honest sample-oracle reporting: 114 Ajv-confirmed breaks / 1000 pairs, 0 observed silent FNs under that oracle, and 171/171 (100.0%) certified witnesses, with the caveat that this does not prove universal JSON Schema containment
 
-v0.5.0 already ships:
+v0.6.0 also carries forward:
 
 - Directional `compare` / `snapshot` / `check` / `update` with Ajv-certified witnesses
 - Dual-era live capture (stdio and Streamable HTTP), pagination drain, lockfile `mcp-catalog-compat.lock.v1`
@@ -27,7 +27,7 @@ v0.5.0 already ships:
 - `host` name-budget assembly and opt-in `behavior` with an explicit allowlist
 - Pinned `tools/list` corpus and historical breaking pairs
 
-`package.json` on this tree still reads `0.5.0` until the release commit bumps it. The npm package is unpublished. Public installs use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0` once that tag exists, or `#v0.5.0` for the current GitHub release.
+The npm package is unpublished. Public installs use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.6.0`.
 
 ## Compatibility model
 
@@ -42,7 +42,7 @@ See [docs/adr/0001-directional-compatibility.md](docs/adr/0001-directional-compa
 
 Every finding keeps a stable rule id, a JSON path, and often a fix. Breaking schema findings can carry a witness. Certification uses Ajv, not the checker's own walker.
 
-Replay asks a second question: given real recorded `tools/call` arguments, which of those calls still match today's catalog. Replay never executes a tool.
+Replay asks a second question: given real recorded `tools/call` arguments, which of those calls still match today's catalog. Replay never executes a tool. [`examples/traces.jsonl`](examples/traces.jsonl) is a two-call sample for the Chrome DevTools MCP `1.7.0` → `1.8.0` pair.
 
 ## Architecture
 

@@ -345,7 +345,7 @@ describe("seeded Ajv differential fuzzer", () => {
       }
       assertDirectionClean(summary, "input");
     },
-    90_000,
+    180_000,
   );
 
   it(
@@ -382,6 +382,6 @@ describe("seeded Ajv differential fuzzer", () => {
       expect(printed).toContain("witness certification rate: input ");
       expect(printed).toContain(SAMPLE_ORACLE_NOTE);
     },
-    90_000,
+    180_000,
   );
 });

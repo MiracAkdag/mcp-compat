@@ -32,14 +32,13 @@ HTTP capture allows `http:` and `https:` only. Redirects are not followed.
 
 Before each request the checker:
 
-1. Refuses blocked hostname strings and IP literals: `metadata.google.internal`, `metadata`, `instance-data`, IPv4 `0.0.0.0/8`, `169.254.0.0/16`, `100.100.100.200`, IPv4-mapped forms of those addresses, IPv6 link-local `fe80::/10`, and AWS IPv6 IMDS `fd00:ec2::254`.
-2. Resolves other hostnames with DNS and refuses the URL when **any** returned address is in that blocked set.
+1. Refuses blocked hostname strings and IP literals: `metadata.google.internal`, `metadata`, `instance-data`, IPv4 `0.0.0.0/8`, `169.254.0.0/16`, `100.100.100.200`, IPv4-mapped (`::ffff:0:0/96`), IPv4-translated (`::ffff:0:0:0/96`), NAT64 (`64:ff9b::/96`), and IPv4-compatible (`::/96`) forms of those addresses, IPv6 link-local `fe80::/10`, and AWS IPv6 IMDS `fd00:ec2::254`.
+2. Resolves every other non-literal hostname once with DNS and refuses the URL when **any** returned address is in that blocked set.
+3. Pins the TCP connection to the first validated address. Requests use `node:http` and `node:https` with a custom `lookup` that always returns that address, so connecting never performs a second DNS lookup. A resolver that changes its answer after the check cannot redirect the connection.
 
-`127.0.0.1`, `localhost`, and `::1` skip the DNS lookup so local capture still works.
+The request keeps the original hostname in the `Host` header. HTTPS requests also send that hostname as TLS SNI and verify the server certificate. Redirects (any 3xx) fail without following `Location`. Each request opens its own connection and does not use proxy environment variables. Session teardown uses the same pinned path.
 
-The lookup is a check, then `fetch` still uses the original URL. The client does not pin the TCP connection to the address that was just inspected. A resolver that returns a public address at check time and a metadata address at connect time is outside that check. Redirect refusal still stops a 3xx hop to a blocked host.
-
-Pass `--http` URLs you trust on machines that can reach cloud metadata or other link-local services.
+IP literals connect directly to that address. `localhost` skips DNS and connects to `127.0.0.1`, so local capture still works. Loopback and private network addresses are otherwise allowed, so pass `--http` URLs you trust on machines that can reach internal services.
 
 HTTP bodies and stdio stdout lines are size-capped. A hung request fails after `--timeout` (default 15000 ms). Trace files are size-capped at 20 MiB. `replay` refuses a traces symlink by default.
 

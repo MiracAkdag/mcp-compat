@@ -1,0 +1,2 @@
+{"id":"click-1","tool":"click","arguments":{"uid":"1_1"}}
+{"id":"navigate-1","tool":"navigate_page","arguments":{"type":"url","url":"https://example.com"}}

@@ -3,6 +3,7 @@ export { compareSchema } from "./compat/schema.js";
 export { detectDialect } from "./compat/dialect.js";
 export { createValidator, certifyWitness, isValidAgainst } from "./compat/certify.js";
 export { generateCounterexample } from "./compat/witness.js";
+export { checkPatternContainment } from "./compat/regex.js";
 export {
   COMPLETENESS_LEDGER,
   getLedgerEntry,
@@ -31,7 +32,9 @@ export {
   formatReplayJson,
   ReplayError,
 } from "./replay.js";
+export { extractTracesFromText, extractTracesFromFile, formatTracesJsonl } from "./extract-traces.js";
 export { redactArgv } from "./mcp/spawn.js";
+export { resolveAndValidateHttpHost } from "./mcp/http.js";
 export type { AuthContext, CapturedCatalog, CaptureOptions, LaunchProfile } from "./mcp/client.js";
 export type {
   CompareOptions,
@@ -51,6 +54,7 @@ export type {
 export type { HostId } from "./host.js";
 export type { CertifyDirection, OutputCertifyMode, ValidatorHandle } from "./compat/certify.js";
 export type { WitnessOptions } from "./compat/witness.js";
+export type { RegexContainment } from "./compat/regex.js";
 export type { LoadedCatalog } from "./load.js";
 export type { Lockfile, LockfileHashCheck } from "./lock.js";
 export type {
@@ -60,3 +64,4 @@ export type {
   ReplaySummary,
   ReplayResult,
 } from "./replay.js";
+export type { ExtractOptions, ExtractResult } from "./extract-traces.js";

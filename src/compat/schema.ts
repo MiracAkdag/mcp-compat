@@ -10,6 +10,12 @@ import {
 } from "./dialect.js";
 import { LEDGERED_SCHEMA_KEYWORDS } from "./ledger.js";
 import {
+  checkBoundedPatternContainment,
+  checkPatternContainment,
+  findCommonPatternMatch,
+  type RegexContainment,
+} from "./regex.js";
+import {
   extraPropertyWitness,
   findOutputViolatedWitness,
   generateCandidatesFromSchema,
@@ -489,16 +495,302 @@ function compareStringBounds(
       "Candidate removes the previous pattern.",
     );
   } else if (oldPattern !== undefined && newPattern !== undefined && oldPattern !== newPattern) {
-    push(
-      ctx,
-      "review",
-      "PATTERN_CHANGED",
-      path,
-      "Pattern changed. Proving one regular language contains the other is out of scope, so this needs review.",
-    );
+    comparePattern(baseline, candidate, oldPattern, newPattern, path, ctx);
   }
 
   compareUniqueItems(baseline, candidate, path, ctx);
+}
+
+const patternCache = new Map<string, RegexContainment>();
+const patternWitnesses = new WeakMap<Finding, unknown>();
+
+function patternContainment(from: string, to: string): RegexContainment {
+  const key = JSON.stringify([from, to]);
+  const cached = patternCache.get(key);
+  if (cached) return cached;
+  let result: RegexContainment;
+  try {
+    new RegExp(from, "u");
+    new RegExp(to, "u");
+    result = checkPatternContainment(from, to);
+  } catch {
+    result = { status: "unknown", reason: "Pattern is not a valid Unicode regular expression" };
+  }
+  if (patternCache.size >= 512) patternCache.clear();
+  patternCache.set(key, result);
+  return result;
+}
+
+const intersectionCache = new Map<string, string | null | undefined>();
+
+function patternIntersection(left: string, right: string): string | null | undefined {
+  const key = JSON.stringify([left, right]);
+  if (intersectionCache.has(key)) return intersectionCache.get(key);
+  const result = findCommonPatternMatch(left, right);
+  if (intersectionCache.size >= 512) intersectionCache.clear();
+  intersectionCache.set(key, result);
+  return result;
+}
+
+function comparePattern(
+  baseline: Record<string, unknown>,
+  candidate: Record<string, unknown>,
+  oldPattern: string,
+  newPattern: string,
+  path: string,
+  ctx: Ctx,
+): void {
+  const input = ctx.direction === "input";
+  const [from, to] = input ? [oldPattern, newPattern] : [newPattern, oldPattern];
+  const accepting = input ? baseline : candidate;
+  const review = (reason: string) =>
+    push(ctx, "review", "PATTERN_CHANGED", path, `Pattern changed and containment is not proven: ${reason}.`);
+
+  const result = patternContainment(from, to);
+  if (result.status === "unknown") {
+    review(result.reason);
+    return;
+  }
+  if (result.status === "subset") {
+    const reverse = patternContainment(to, from);
+    if (reverse.status === "subset") return;
+    if (input) {
+      push(ctx, "compatible", "PATTERN_WIDENED", path, `Pattern ${newPattern} accepts every string accepted by ${oldPattern}.`);
+    } else {
+      push(ctx, "compatible", "PATTERN_NARROWED", path, `Output pattern ${newPattern} only produces strings accepted by ${oldPattern}.`);
+    }
+    return;
+  }
+
+  const types = typeSet(accepting.type);
+  const tokens = pathTokens(relativePath(path, ctx.rootPath));
+  if (types && !types.has("string") && !endsInPropertyNames(tokens)) return;
+
+  const candidates = [result.witness];
+  const minLength = typeof accepting.minLength === "number" ? accepting.minLength : 0;
+  const maxLength = typeof accepting.maxLength === "number" ? accepting.maxLength : Infinity;
+  if (result.witness.length < minLength || result.witness.length > maxLength) {
+    const bounded = checkBoundedPatternContainment(from, to, minLength, maxLength);
+    if (bounded.status === "subset") return;
+    if (bounded.status === "not-subset") candidates.unshift(bounded.witness);
+  }
+  for (const value of valueSet(accepting) ?? []) {
+    if (typeof value === "string") candidates.push(value);
+  }
+
+  for (const local of candidates) {
+    const witness = liftPatternWitness(ctx, path, tokens, local);
+    if (witness === undefined) continue;
+    if (input) {
+      push(ctx, "breaking", "PATTERN_NARROWED", path, `Pattern ${newPattern} rejects ${shortJson(local)}, which ${oldPattern} accepted.`);
+    } else {
+      push(ctx, "breaking", "PATTERN_WIDENED", path, `Output pattern ${newPattern} can produce ${shortJson(local)}, which ${oldPattern} rejected.`);
+    }
+    patternWitnesses.set(ctx.findings[ctx.findings.length - 1]!, witness);
+    return;
+  }
+  review("no distinguishing witness could be certified against the original schemas");
+}
+
+function pathTokens(path: string): string[] {
+  return path === "" ? [] : path.replace(/^\//, "").split("/").map(decodePointer);
+}
+
+const COMPOSITION_TOKENS = new Set(["anyOf", "oneOf", "allOf", "not", "then", "else"]);
+
+function endsInPropertyNames(tokens: string[]): boolean {
+  let propertyName = false;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (token === "propertyNames") {
+      propertyName = true;
+      continue;
+    }
+    if (COMPOSITION_TOKENS.has(token)) {
+      if (token === "anyOf" || token === "oneOf" || token === "allOf") index += 1;
+      continue;
+    }
+    propertyName = false;
+    if (token === "properties" || token === "patternProperties" || token === "dependentSchemas" || token === "prefixItems") {
+      index += 1;
+    }
+  }
+  return propertyName;
+}
+
+function liftPatternWitness(ctx: Ctx, path: string, tokens: string[], local: string): unknown | undefined {
+  const input = ctx.direction === "input";
+  const root = input ? ctx.baselineRoot : ctx.candidateRoot;
+  const dialect = input ? ctx.baselineDialect : ctx.candidateDialect;
+  const certify = (value: unknown) => certifyRoot(ctx, value, ctx.direction);
+  if (tokens.length === 0) return certify(local) ? local : undefined;
+
+  const lifter = new PatternLifter(root, dialect);
+  for (const value of lifter.lift(root, tokens, local)) {
+    if (certify(value)) return value;
+  }
+  const lifted = liftWitness(
+    ctx.rawBaseline,
+    ctx.rawCandidate,
+    relativePath(path, ctx.rootPath),
+    local,
+    ctx.baselineDialect,
+    input ? "PATTERN_NARROWED" : "PATTERN_WIDENED",
+    ctx.direction,
+  );
+  return lifted !== undefined && certify(lifted) ? lifted : undefined;
+}
+
+class PatternLifter {
+  constructor(
+    private readonly root: Schema,
+    private readonly dialect: SchemaDialect,
+  ) {}
+
+  private minimal(schema: Schema): unknown {
+    return generateMinimalValid(schema, { dialect: this.dialect, rootSchema: this.root });
+  }
+
+  private object(schema: Schema): Record<string, unknown> {
+    const value = this.minimal(schema);
+    return isRecord(value) ? value : {};
+  }
+
+  private array(schema: Schema): unknown[] {
+    const value = this.minimal(schema);
+    return Array.isArray(value) ? value : [];
+  }
+
+  lift(schema: Schema, tokens: string[], local: string): unknown[] {
+    if (tokens.length === 0) return [local];
+    const node = isRecord(schema) ? (flattenSchema(schema) as Record<string, unknown>) : {};
+    const [head, ...rest] = tokens;
+    const child = (value: unknown): Schema => (isSchema(value) ? value : true);
+    const wrap = (values: unknown[], make: (value: unknown) => unknown[]): unknown[] =>
+      values.slice(0, 8).flatMap(make).slice(0, 24);
+
+    switch (head) {
+      case "properties": {
+        const [name, ...tail] = rest;
+        if (name === undefined) return [];
+        const base = this.object(node);
+        return wrap(this.lift(child(asRecord(node.properties)[name]), tail, local), (value) => [
+          { ...base, [name]: value },
+          { [name]: value },
+        ]);
+      }
+      case "patternProperties": {
+        const [pattern, ...tail] = rest;
+        if (pattern === undefined) return [];
+        const key = this.keyFor(pattern, Object.keys(asRecord(node.properties)));
+        if (key === undefined) return [];
+        const base = this.object(node);
+        return wrap(this.lift(child(asRecord(node.patternProperties)[pattern]), tail, local), (value) => [
+          { ...base, [key]: value },
+          { [key]: value },
+        ]);
+      }
+      case "additionalProperties":
+      case "unevaluatedProperties": {
+        const names = asRecord(node.properties);
+        const patterns = Object.keys(asRecord(node.patternProperties));
+        const key = ["x", "extra", "k0", "_extra"].find(
+          (name) => !Object.hasOwn(names, name) && !patterns.some((pattern) => safeTest(pattern, name)),
+        );
+        if (key === undefined) return [];
+        const base = this.object(node);
+        return wrap(this.lift(child(node[head]), rest, local), (value) => [{ ...base, [key]: value }, { [key]: value }]);
+      }
+      case "propertyNames": {
+        const base = this.object(node);
+        const values = this.propertyValues(node, local);
+        return wrap(this.lift(child(node.propertyNames), rest, local), (name) => {
+          if (typeof name !== "string") return [];
+          return values.flatMap((value) => [{ [name]: value }, { ...base, [name]: value }]);
+        });
+      }
+      case "items":
+      case "prefixItems":
+      case "unevaluatedItems": {
+        const view = tupleView(node, this.dialect);
+        const indexed = head === "prefixItems";
+        const index = indexed ? Number(rest[0]) : view.prefix.length;
+        const slot = head === "unevaluatedItems" ? child(node.unevaluatedItems) : indexed ? (view.prefix[index] ?? view.rest) : view.rest;
+        const base = this.array(node);
+        return wrap(this.lift(slot, indexed ? rest.slice(1) : rest, local), (value) => {
+          const filled = [...base];
+          while (filled.length <= index) filled.push(this.minimal(view.prefix[filled.length] ?? view.rest) ?? null);
+          filled[index] = value;
+          return [filled, filled.slice(0, index + 1)];
+        });
+      }
+      case "contains": {
+        const base = this.array(node);
+        const count = Math.min(Math.max(effectiveMinContains(node) ?? 1, 1), 16);
+        return wrap(this.lift(child(node.contains), rest, local), (value) => {
+          const items = Array.from({ length: count }, () => value);
+          return [items, [...items, ...base.slice(count)]];
+        });
+      }
+      case "anyOf":
+      case "oneOf":
+      case "allOf": {
+        const branches = (asArray(node[head]) ?? [true]).map(child);
+        const tail = rest.slice(1);
+        if (tail.length === 0) return [local];
+        return branches.flatMap((branch) => this.lift(branch, tail, local)).slice(0, 24);
+      }
+      case "not":
+      case "then":
+      case "else":
+        return this.lift(child(node[head]), rest, local);
+      case "dependentSchemas": {
+        const [trigger, ...tail] = rest;
+        if (trigger === undefined) return [];
+        const triggerValue = this.minimal(child(asRecord(node.properties)[trigger])) ?? "";
+        return wrap(this.lift(child(asRecord(node.dependentSchemas)[trigger]), tail, local), (value) =>
+          isRecord(value) ? [{ ...this.object(node), [trigger]: triggerValue, ...value }] : [value],
+        );
+      }
+      default:
+        return [];
+    }
+  }
+
+  private keyFor(pattern: string, forbidden: string[]): string | undefined {
+    const known = synthesizePatternKey(pattern, [], forbidden);
+    if (known !== undefined) return known;
+    const generated = checkPatternContainment(pattern, "[]");
+    return generated.status === "not-subset" && !forbidden.includes(generated.witness) ? generated.witness : undefined;
+  }
+
+  private propertyValues(node: Record<string, unknown>, key: string): unknown[] {
+    const schemas: Schema[] = [];
+    const properties = asRecord(node.properties);
+    if (Object.hasOwn(properties, key) && isSchema(properties[key])) schemas.push(properties[key]);
+    for (const [pattern, value] of Object.entries(asRecord(node.patternProperties))) {
+      if (isSchema(value) && safeTest(pattern, key)) schemas.push(value);
+    }
+    if (schemas.length === 0) schemas.push(extraSchema(node));
+    const values: unknown[] = [];
+    for (const schema of schemas) {
+      if (schema === true) values.push("");
+      else if (schema !== false) {
+        const value = this.minimal(schema);
+        if (value !== undefined) values.push(value);
+      }
+    }
+    values.push("", 0, null, true, [], {});
+    return values;
+  }
+}
+
+function safeTest(pattern: string, value: string): boolean {
+  try {
+    return new RegExp(pattern, "u").test(value);
+  } catch {
+    return false;
+  }
 }
 
 function effectiveMinContains(schema: Record<string, unknown>): number | undefined {
@@ -1267,6 +1559,10 @@ function compareOneOf(
       `${path}/oneOf`,
       "Candidate oneOf accepts a baseline value in zero or several branches, so exact-one semantics fail.",
     );
+    if (typeof overlap === "string" && oneOfPatternIntersections(baseline, candidate).includes(overlap)) {
+      const witness = liftPatternWitness(ctx, path, pathTokens(relativePath(path, ctx.rootPath)), overlap);
+      if (witness !== undefined) patternWitnesses.set(ctx.findings[ctx.findings.length - 1]!, witness);
+    }
   }
   if (ctx.direction === "output") {
     const violated = outputViolatedWitness(ctx, overlap);
@@ -1285,7 +1581,14 @@ function compareOneOf(
   const newOneOfBranches = asArray(candidate.oneOf);
   const oneOfCountChanged =
     !!oldOneOfBranches && !!newOneOfBranches && oldHas && newHas && oldOneOfBranches.length !== newOneOfBranches.length;
-  if (!oneOfCountChanged && compositionEquivalent(baseline, candidate, ctx) && overlap === undefined) return;
+  if (
+    !oneOfCountChanged &&
+    overlap === undefined &&
+    !(ctx.direction === "input" && oneOfPatternsMayOverlap(baseline, candidate)) &&
+    compositionEquivalent(baseline, candidate, ctx)
+  ) {
+    return;
+  }
 
   const oldBranches = asArray(baseline.oneOf);
   const newBranches = asArray(candidate.oneOf);
@@ -1335,7 +1638,48 @@ function compareOneOf(
     }
     walk(oldBranch, newBranch, `${path}/oneOf/${index}`, ctx);
   }
-  if (overlap === undefined) suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate);
+  if (overlap === undefined) {
+    suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate);
+    if (ctx.direction === "input") guardOneOfPatternWidening(ctx, mark, newSorted as Schema[], `${path}/oneOf`);
+  }
+}
+
+function oneOfPatternsMayOverlap(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
+  const before = new Set((asArray(baseline.oneOf) ?? []).map((branch) => (isRecord(branch) ? branch.pattern : undefined)));
+  const branches = (asArray(candidate.oneOf) ?? []).filter(isSchema);
+  return branches.some(
+    (branch, index) =>
+      isRecord(branch) &&
+      typeof branch.pattern === "string" &&
+      !before.has(branch.pattern) &&
+      !patternDisjointFromSiblings(branch.pattern, branches, index),
+  );
+}
+
+function patternDisjointFromSiblings(pattern: string, branches: Schema[], index: number): boolean {
+  return branches.every((sibling, other) => {
+    if (other === index || sibling === false) return true;
+    if (!isRecord(sibling)) return false;
+    const types = typeSet(sibling.type);
+    if (types && !types.has("string")) return true;
+    const values = valueSet(sibling);
+    if (values) return !values.some((value) => typeof value === "string" && safeTest(pattern, value));
+    return typeof sibling.pattern === "string" && patternIntersection(pattern, sibling.pattern) === null;
+  });
+}
+
+function guardOneOfPatternWidening(ctx: Ctx, mark: number, branches: Schema[], path: string): void {
+  branches.forEach((branch, index) => {
+    const widened = ctx.findings
+      .slice(mark)
+      .find((finding) => finding.path === `${path}/${index}` && finding.code === "PATTERN_WIDENED" && finding.severity === "compatible");
+    if (!widened || !isRecord(branch) || typeof branch.pattern !== "string") return;
+    const pattern = branch.pattern;
+    if (patternDisjointFromSiblings(pattern, branches, index)) return;
+    widened.severity = "review";
+    widened.code = "PATTERN_CHANGED";
+    widened.message = `Pattern ${pattern} widens a oneOf branch that may now overlap another branch.`;
+  });
 }
 
 function compareMcpHeader(
@@ -1412,6 +1756,14 @@ function annotateFindings(findings: Finding[], start: number, ctx: Ctx): void {
     }
     if (finding.severity === "compatible") {
       finding.proof = "proven";
+      continue;
+    }
+
+    if (patternWitnesses.has(finding)) {
+      finding.witness = patternWitnesses.get(finding);
+      finding.witnessDirection = witnessDirection(ctx, finding);
+      finding.witnessCertified = true;
+      finding.proof = "witness";
       continue;
     }
 
@@ -2223,6 +2575,11 @@ function compositionEquivalent(baseline: Record<string, unknown>, candidate: Rec
   if (!validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)) return false;
   const left = generateSamples(baseline, ctx.baselineDialect);
   const right = generateSamples(candidate, ctx.candidateDialect);
+  for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+    left.push(...branchPatternSamples(baseline, candidate, key));
+    right.push(...branchPatternSamples(candidate, baseline, key));
+  }
+  left.push(...oneOfPatternIntersections(baseline, candidate));
   if (ctx.direction === "input") {
     return left.every(
       (sample) =>
@@ -2281,7 +2638,7 @@ function suppressUncertifiedCompositionBreaks(
   if (!compositionEquivalent(baseline, candidate, ctx)) return;
   for (let index = ctx.findings.length - 1; index >= mark; index -= 1) {
     const finding = ctx.findings[index];
-    if (finding?.severity === "breaking") ctx.findings.splice(index, 1);
+    if (finding?.severity === "breaking" && !patternWitnesses.has(finding)) ctx.findings.splice(index, 1);
   }
 }
 
@@ -2299,6 +2656,9 @@ function oneOfOverlapWitness(
     "ab",
     "abcd",
     "a",
+    ...branchPatternSamples(baseline, candidate, "oneOf"),
+    ...branchPatternSamples(candidate, baseline, "oneOf"),
+    ...oneOfPatternIntersections(baseline, candidate),
   ];
   for (const sample of samples) {
     if (isValidAgainst(baseline, sample, ctx.baselineDialect) !== true) continue;
@@ -2308,6 +2668,44 @@ function oneOfOverlapWitness(
     if (matches !== 1) return sample;
   }
   return undefined;
+}
+
+function branchPatternSamples(
+  from: Record<string, unknown>,
+  to: Record<string, unknown>,
+  key: "anyOf" | "oneOf" | "allOf",
+): string[] {
+  const patterns = (schema: Record<string, unknown>) =>
+    (asArray(schema[key]) ?? []).flatMap((branch) =>
+      isRecord(branch) && typeof branch.pattern === "string" ? [branch.pattern] : [],
+    );
+  const before = patterns(from);
+  const after = patterns(to);
+  const samples: string[] = [];
+  for (const left of before.filter((pattern) => !after.includes(pattern)).slice(0, 4)) {
+    for (const right of after.filter((pattern) => !before.includes(pattern)).slice(0, 4)) {
+      const result = patternContainment(left, right);
+      if (result.status === "not-subset") samples.push(result.witness);
+    }
+  }
+  return samples;
+}
+
+function oneOfPatternIntersections(baseline: Record<string, unknown>, candidate: Record<string, unknown>): string[] {
+  const patterns = (schema: Record<string, unknown>) =>
+    (asArray(schema.oneOf) ?? []).map((branch) =>
+      isRecord(branch) && typeof branch.pattern === "string" ? branch.pattern : undefined,
+    );
+  const before = new Set(patterns(baseline));
+  const after = patterns(candidate);
+  const samples: string[] = [];
+  for (const changed of after.filter((pattern): pattern is string => pattern !== undefined && !before.has(pattern)).slice(0, 4)) {
+    for (const sibling of after.filter((pattern): pattern is string => pattern !== undefined && pattern !== changed).slice(0, 8)) {
+      const common = patternIntersection(changed, sibling);
+      if (typeof common === "string") samples.push(common);
+    }
+  }
+  return samples;
 }
 
 function extraSchema(schema: Record<string, unknown>): Schema {

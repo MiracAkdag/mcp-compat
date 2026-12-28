@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { isCliEntry, main, resolveCatalogPath } from "../src/cli.js";
+import { isCliEntry, main, resolveBundledPath, resolveCatalogPath } from "../src/cli.js";
 
 const tempDirs: string[] = [];
 
@@ -46,6 +46,9 @@ describe("compare CLI", () => {
     expect(result.stdout).toMatch(/host/);
     expect(result.stdout).toMatch(/behavior/);
     expect(result.stdout).toMatch(/replay/);
+    expect(result.stdout).toMatch(/extract-traces <log>/);
+    expect(result.stdout).toMatch(/--strip-key <name>/);
+    expect(result.stdout).toMatch(/--no-dedupe/);
   });
 
   it("treats npm bin shims as the CLI entry, not only dist/cli.js", () => {
@@ -372,6 +375,35 @@ describe("compare CLI", () => {
     }
   });
 
+  it("explains PATTERN_NARROWED and PATTERN_WIDENED as JSON", async () => {
+    const cases = [
+      {
+        id: "PATTERN_NARROWED",
+        severity: "input: breaking; output: compatible",
+        meaning: /shortest string accepted by the baseline pattern and rejected by the candidate pattern.*Ajv/,
+      },
+      {
+        id: "PATTERN_WIDENED",
+        severity: "input: compatible; output: breaking",
+        meaning: /shortest string accepted by the candidate pattern and rejected by the baseline pattern/,
+      },
+    ];
+
+    for (const item of cases) {
+      const result = await runCli(["explain", item.id, "--json"]);
+      expect(result.status, result.stderr).toBe(0);
+      const parsed = JSON.parse(result.stdout) as {
+        id: string;
+        rule: { severity: string; direction: string; meaning: string };
+      };
+      expect(parsed.id).toBe(item.id);
+      expect(parsed.rule.severity).toBe(item.severity);
+      expect(parsed.rule.direction).toBe("input / output");
+      expect(parsed.rule.meaning).toMatch(/NFA product automaton/);
+      expect(parsed.rule.meaning).toMatch(item.meaning);
+    }
+  });
+
   it("keeps exactly one node shebang at the top of dist/cli.js when that bundle exists", () => {
     const bundled = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
     if (!existsSync(bundled)) return;
@@ -482,6 +514,117 @@ describe("compare CLI", () => {
     } finally {
       process.chdir(previous);
     }
+  });
+
+  it("replays bundled examples/traces.jsonl from an empty cwd", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-bundled-traces-"));
+    tempDirs.push(dir);
+    const previous = process.cwd();
+    process.chdir(dir);
+    try {
+      const accepted = await runCli(["replay", "corpus/pairs/chrome-devtools-mcp@1.7.0.json", "examples/traces.jsonl"]);
+      expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+      expect(accepted.stdout).toMatch(/2 ok, 0 broken/);
+
+      const rejected = await runCli(["replay", "corpus/pairs/chrome-devtools-mcp@1.8.0.json", "examples/traces.jsonl"]);
+      expect(rejected.status, rejected.stdout + rejected.stderr).toBe(1);
+      expect(rejected.stdout).toMatch(/INVALID_ARGUMENTS/);
+
+      for (const path of ["examples/demo/traces.jsonl", "examples/baseline.json", "other/traces.jsonl", "examples/missing.jsonl"]) {
+        expect(resolveBundledPath(path)).toBe(path);
+      }
+
+      mkdirSync(join(dir, "examples"));
+      writeFileSync(join(dir, "examples", "traces.jsonl"), `{"tool":"click","arguments":{"uid":"1_1"}}\n`);
+      expect(resolveBundledPath("examples/traces.jsonl")).toBe("examples/traces.jsonl");
+    } finally {
+      process.chdir(previous);
+    }
+  });
+
+  it("extracts traces from a JSONL log with --strip-key and --no-dedupe", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-extract-cli-"));
+    tempDirs.push(dir);
+    const log = join(dir, "calls.jsonl");
+    const call = (id: number) =>
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "click", arguments: { uid: "1_1", apiToken: "secret", userEmail: "a@b.c" } },
+      });
+    writeFileSync(log, `${JSON.stringify({ jsonrpc: "2.0", id: 0, method: "initialize" })}\n${call(1)}\n${call(2)}\n`);
+    const parse = (text: string) =>
+      text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { id: string; tool: string; arguments: Record<string, unknown> });
+
+    const plain = await runCli(["extract-traces", log]);
+    expect(plain.status, plain.stderr).toBe(0);
+    expect(plain.stderr).toBe("");
+    expect(parse(plain.stdout)).toEqual([
+      { id: "1", tool: "click", arguments: { uid: "1_1", apiToken: "secret", userEmail: "a@b.c" } },
+    ]);
+
+    const stripped = await runCli(["extract-traces", log, "--strip-key", "token", "--strip-key=email"]);
+    expect(stripped.status, stripped.stderr).toBe(0);
+    expect(parse(stripped.stdout)[0]?.arguments).toEqual({
+      uid: "1_1",
+      apiToken: "[redacted]",
+      userEmail: "[redacted]",
+    });
+
+    const kept = await runCli(["extract-traces", log, "--no-dedupe", "--strip-key", "token"]);
+    expect(kept.status, kept.stderr).toBe(0);
+    const traces = parse(kept.stdout);
+    expect(traces.map((trace) => trace.id)).toEqual(["1", "2"]);
+    expect(traces.every((trace) => trace.arguments.apiToken === "[redacted]")).toBe(true);
+
+    const out = join(dir, "traces.jsonl");
+    writeFileSync(out, "x".repeat(1000));
+    const written = await runCli(["extract-traces", log, "--out", out]);
+    expect(written.status, written.stderr).toBe(0);
+    expect(written.stdout).toBe("");
+    expect(readFileSync(out, "utf8")).toBe(plain.stdout);
+
+    const fresh = join(dir, "fresh.jsonl");
+    const created = await runCli(["extract-traces", log, "--out", fresh]);
+    expect(created.status, created.stderr).toBe(0);
+    expect(readFileSync(fresh, "utf8")).toBe(plain.stdout);
+
+    const missing = await runCli(["extract-traces"]);
+    expect(missing.status).toBe(2);
+    expect(missing.stderr).toMatch(/extract-traces needs exactly one log file/);
+
+    const unreadable = await runCli(["extract-traces", join(dir, "missing.jsonl")]);
+    expect(unreadable.status).toBe(2);
+    expect(unreadable.stderr).toMatch(/Cannot read/);
+  });
+
+  it("refuses to overwrite a symlink with extract-traces --out", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcp-compat-extract-link-"));
+    tempDirs.push(dir);
+    const log = join(dir, "calls.jsonl");
+    writeFileSync(log, `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ping" } })}\n`);
+    const target = join(dir, "target.jsonl");
+    writeFileSync(target, "untouched\n");
+    const link = join(dir, "link.jsonl");
+    try {
+      symlinkSync(target, link);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EACCES") throw error;
+      // Windows without symlink privileges still allows directory junctions.
+      const folder = join(dir, "folder");
+      mkdirSync(folder);
+      symlinkSync(folder, link, "junction");
+    }
+
+    const result = await runCli(["extract-traces", log, "--out", link]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/Refusing to overwrite symlink/);
+    expect(readFileSync(target, "utf8")).toBe("untouched\n");
   });
 
   it("resolves bundled examples/baseline.json for check from another cwd", async () => {

@@ -1,11 +1,26 @@
 #!/usr/bin/env node
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  fstatSync,
+  ftruncateSync,
+  lstatSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BehaviorError, runBehaviorCheck } from "./behavior.js";
 import { COMPLETENESS_LEDGER, getLedgerEntry, getLedgerSummary } from "./compat/ledger.js";
 import { compareTools, worstSeverity } from "./compat/tools.js";
+import { ExtractError, extractTracesFromFile, formatTracesJsonl } from "./extract-traces.js";
 import { GitRefError, readFileFromGitRef } from "./git.js";
 import {
   assembleHostCatalog,
@@ -50,6 +65,8 @@ Usage:
   ${CLI_NAME} behavior --allow <tool> [options] -- <command> [args...]
   ${CLI_NAME} behavior --allow <tool> --http <url> [options]
   ${CLI_NAME} replay <catalog.json> <traces.json> [--json]
+  ${CLI_NAME} replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
+  ${CLI_NAME} extract-traces <log> [options]
   ${CLI_NAME} ledger [--json]
   ${CLI_NAME} explain <RULE_ID>
 
@@ -83,12 +100,21 @@ Replay:
   replay <catalog> <traces>
                          Check recorded tools/call arguments against a catalog.
                          Never starts a server and never executes a tool.
+                         A missing examples/<name>.jsonl resolves to the bundled example.
   --json                 Print mcp-catalog-compat.replay.v1
+
+Extract traces:
+  extract-traces <log>   Extract tools/call requests from a JSONL, JSON, or mixed log
+                         into replay JSONL. Runs offline: never executes a tool and
+                         never touches the network. Prints to stdout by default.
+  --out <file>           Write the JSONL to a file. Refuses to overwrite a symlink
+  --strip-key <name>     Redact argument keys containing <name> (case-insensitive); repeatable
+  --no-dedupe            Keep repeated calls with the same tool and arguments
 
 Everything after the first -- is passed to the spawned server and is never parsed as a CLI flag.
 
 Exit codes:
-  0  compatible at the chosen fail-on level, snapshot succeeded, or every replayed call is ok
+  0  compatible at the chosen fail-on level, snapshot or extract-traces succeeded, or every replayed call is ok
   1  findings at or above the fail-on level, or a replayed call is broken or unvalidated
   2  usage or input error
 
@@ -107,6 +133,7 @@ const BOOLEAN_FLAGS = new Set([
   "--verbose",
   "--strict-hash",
   "--call",
+  "--no-dedupe",
   "--help",
   "-h",
 ]);
@@ -123,9 +150,10 @@ const VALUE_FLAGS = new Set([
   "--server-key",
   "--against",
   "--policy",
+  "--strip-key",
 ]);
 
-const REPEATABLE_VALUE_FLAGS = new Set(["--header", "--env", "--allow"]);
+const REPEATABLE_VALUE_FLAGS = new Set(["--header", "--env", "--allow", "--strip-key"]);
 
 const COMMAND_FLAGS: Record<string, Set<string>> = {
   demo: new Set(["--json", "--markdown", "--sarif", "--fail-on", "--ignore-descriptions", "--verbose", "--help", "-h"]),
@@ -207,6 +235,7 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
   ledger: new Set(["--json", "--verbose", "--help", "-h"]),
   explain: new Set(["--json", "--verbose", "--help", "-h"]),
   replay: new Set(["--json", "--verbose", "--help", "-h"]),
+  "extract-traces": new Set(["--out", "--strip-key", "--no-dedupe", "--verbose", "--help", "-h"]),
 };
 
 const CI_ENV_VARS = ["CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "BUILDKITE", "GITLAB_CI", "CIRCLECI"] as const;
@@ -266,6 +295,7 @@ export async function main(argv: string[]): Promise<number> {
     if (command === "host") return runHost(parsed);
     if (command === "behavior") return await runBehavior(parsed);
     if (command === "replay") return runReplay(parsed);
+    if (command === "extract-traces") return runExtractTraces(parsed);
     if (command === "ledger") return runLedger(parsed);
     if (command === "explain") return runExplain(parsed);
     process.stderr.write(`Unknown command: ${command}\n\n${HELP}`);
@@ -330,6 +360,25 @@ export function resolveCatalogPath(path: string): string {
     }
   }
   return path;
+}
+
+/** Resolve a cwd traces file first, then a bundled examples/<name>.jsonl fixture from any directory. */
+export function resolveBundledPath(path: string): string {
+  // lstat keeps a dangling cwd symlink in place so the loader can refuse it.
+  try {
+    lstatSync(path);
+    return path;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return path;
+  }
+  const normalized = path.replaceAll("\\", "/");
+  const example = /(?:^|\/)examples\/([^/:\0]+\.jsonl)$/.exec(normalized);
+  if (!example?.[1]) return path;
+  try {
+    return bundledExample(example[1]);
+  } catch {
+    return path;
+  }
 }
 
 async function runDemo(parsed: ParsedCli): Promise<number> {
@@ -641,13 +690,61 @@ function runReplay(parsed: ParsedCli): number {
   }
 
   const catalog = loadCatalogFile(resolveCatalogPath(parsed.positionals[0]!));
-  const traces = loadTracesFile(parsed.positionals[1]!);
+  const traces = loadTracesFile(resolveBundledPath(parsed.positionals[1]!));
   const result = replayTraces(catalog.tools, traces);
 
   if (parsed.booleans.has("--json")) process.stdout.write(formatReplayJson(result));
   else process.stdout.write(`${formatReplayText(result)}\n`);
 
   return result.summary.broken > 0 || result.summary.unvalidated > 0 ? 1 : 0;
+}
+
+function runExtractTraces(parsed: ParsedCli): number {
+  if (parsed.positionals.length !== 1 || parsed.serverArgs !== undefined) {
+    process.stderr.write(`extract-traces needs exactly one log file.\n\n${HELP}`);
+    return 2;
+  }
+
+  const result = extractTracesFromFile(parsed.positionals[0]!, {
+    stripKeys: parsed.flags.get("--strip-key") ?? [],
+    dedupe: !parsed.booleans.has("--no-dedupe"),
+  });
+  const body = formatTracesJsonl(result.traces);
+  const out = firstFlag(parsed, "--out");
+  if (out === undefined) {
+    process.stdout.write(body);
+    return 0;
+  }
+
+  writeTracesFile(out, body);
+  process.stderr.write(
+    `Wrote ${result.traces.length} traces to ${out} (${result.duplicatesRemoved} duplicates removed, ${result.skippedLines} of ${result.scannedLines} lines skipped)\n`,
+  );
+  return 0;
+}
+
+function writeTracesFile(path: string, body: string): void {
+  let existing = true;
+  try {
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) throw new ExtractError(`Refusing to overwrite symlink ${path}.`);
+    if (!stat.isFile()) throw new ExtractError(`${path}: output path is not a regular file.`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    existing = false;
+  }
+
+  const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+  // O_EXCL on a new file refuses anything, including a symlink, created after lstat.
+  const flags = constants.O_WRONLY | noFollow | (existing ? 0 : constants.O_CREAT | constants.O_EXCL);
+  const fd = openSync(path, flags, 0o666);
+  try {
+    if (!fstatSync(fd).isFile()) throw new ExtractError(`${path}: output path is not a regular file.`);
+    ftruncateSync(fd, 0);
+    writeFileSync(fd, body, "utf8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function runLedger(parsed: ParsedCli): number {
@@ -1122,7 +1219,8 @@ function writeFailure(error: unknown, verbose: boolean): number {
     error instanceof PolicyError ||
     error instanceof HostCatalogError ||
     error instanceof BehaviorError ||
-    error instanceof ReplayError
+    error instanceof ReplayError ||
+    error instanceof ExtractError
   ) {
     process.stderr.write(`${error.message}\n`);
     return 2;
@@ -1246,6 +1344,8 @@ const RULES: Record<string, RuleInfo> = {
   MAX_CONTAINS_WIDENED: { severity: WIDEN, direction: "input / output", meaning: "maxContains increased." },
   PATTERN_ADDED: { severity: NARROW, direction: "input / output", meaning: "Candidate adds a pattern." },
   PATTERN_REMOVED: { severity: WIDEN, direction: "input / output", meaning: "Candidate removes the previous pattern." },
+  PATTERN_NARROWED: { severity: NARROW, direction: "input / output", meaning: "An NFA product automaton found a shortest string accepted by the baseline pattern and rejected by the candidate pattern. The breaking input witness is certified by Ajv. On output, the candidate pattern only produces strings the baseline accepted." },
+  PATTERN_WIDENED: { severity: "input: compatible; output: breaking", direction: "input / output", meaning: "An NFA product automaton found a shortest string accepted by the candidate pattern and rejected by the baseline pattern. The breaking output witness is certified by Ajv. On input, the candidate pattern accepts every string the baseline accepted." },
   PATTERN_CHANGED: { severity: "review", direction: "input / output", meaning: "pattern string changed. Regex-language containment is not proven." },
   MULTIPLE_OF_ADDED: { severity: NARROW, direction: "input / output", meaning: "Candidate adds multipleOf." },
   MULTIPLE_OF_REMOVED: { severity: WIDEN, direction: "input / output", meaning: "Candidate removes multipleOf." },

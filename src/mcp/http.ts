@@ -1,4 +1,8 @@
 import { lookup } from "node:dns/promises";
+import * as http from "node:http";
+import * as https from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { CaptureError, HTTP_BODY_LIMIT_BYTES } from "./errors.js";
 import {
   isFailure,
@@ -38,29 +42,75 @@ export async function postHttp(
   timeoutMs: number,
 ): Promise<HttpExchange> {
   const url = assertHttpUrl(target.url);
-  await assertResolvedHttpHost(url);
+  const pinned = await requirePinnedHost(url);
+  return pinnedHttpPost({
+    url,
+    pinned,
+    body,
+    headers: mergeRequestHeaders(
+      {
+        Accept: DEFAULT_ACCEPT,
+        "Content-Type": "application/json",
+      },
+      sanitizeHeaders(target.headers),
+      headers,
+    ),
+    timeoutMs,
+    maxBytes: HTTP_BODY_LIMIT_BYTES,
+    target,
+  });
+}
+
+export interface PinnedAddress {
+  address: string;
+  family: 4 | 6;
+}
+
+export interface PinnedHttpPostOptions {
+  url: URL;
+  pinned: PinnedAddress;
+  body: JsonRpcRequest | JsonRpcNotification;
+  headers?: Record<string, string>;
+  timeoutMs: number;
+  maxBytes?: number;
+  /** Original target, used only to redact error text. */
+  target?: HttpTarget;
+}
+
+/** A `lookup` that always answers with the already-validated address and never queries DNS. */
+export function createPinnedLookup(pinned: PinnedAddress): LookupFunction {
+  const { address, family } = pinned;
+  return (_hostname, options, callback) => {
+    if (options?.all) {
+      callback(null, [{ address, family }]);
+      return;
+    }
+    callback(null, address, family);
+  };
+}
+
+export async function pinnedHttpPost(options: PinnedHttpPostOptions): Promise<HttpExchange> {
+  const { url, pinned, body, timeoutMs } = options;
+  const target = options.target ?? { url: url.toString() };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response: Response;
   try {
-    response = await fetch(url, {
+    const response = await pinnedRequest({
+      url,
+      pinned,
       method: "POST",
-      headers: mergeRequestHeaders(
-        {
-          Accept: DEFAULT_ACCEPT,
-          "Content-Type": "application/json",
-        },
-        sanitizeHeaders(target.headers),
-        headers,
-      ),
-      body: JSON.stringify(body),
-      redirect: "manual",
+      headers: options.headers ?? {
+        Accept: DEFAULT_ACCEPT,
+        "Content-Type": "application/json",
+      },
+      payload: JSON.stringify(body),
+      maxBytes: options.maxBytes ?? HTTP_BODY_LIMIT_BYTES,
       signal: controller.signal,
+      label: target.url,
     });
-    rejectRedirect(response, target.url);
-    const sessionId = response.headers.get("mcp-session-id") ?? undefined;
-    const contentType = response.headers.get("content-type") ?? "";
-    const bodyText = await readLimitedBody(response, HTTP_BODY_LIMIT_BYTES, target.url);
+    const sessionId = headerValue(response.headers, "mcp-session-id");
+    const contentType = headerValue(response.headers, "content-type") ?? "";
+    const bodyText = response.bodyText;
     const expectedId = "id" in body ? body.id : undefined;
 
     if (response.status === 202) {
@@ -100,6 +150,167 @@ export async function postHttp(
   }
 }
 
+interface PinnedRequestOptions {
+  url: URL;
+  pinned: PinnedAddress;
+  method: "POST" | "DELETE";
+  headers: Record<string, string>;
+  payload?: string;
+  maxBytes: number;
+  signal: AbortSignal;
+  label: string;
+}
+
+interface PinnedResponse {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  bodyText: string;
+}
+
+async function pinnedRequest(options: PinnedRequestOptions): Promise<PinnedResponse> {
+  const { url, pinned, method, maxBytes, signal, label } = options;
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new CaptureError(`MCP HTTP capture only allows http: and https: URLs, not ${url.protocol}`);
+  }
+  if (isIP(pinned.address) !== pinned.family || isBlockedHttpHost(pinned.address)) {
+    throw new CaptureError(
+      `Refusing to contact metadata or link-local address ${pinned.address} at ${redactUrl(label)}.`,
+    );
+  }
+  if (url.username || url.password) {
+    throw new TypeError("Request cannot be constructed from a URL that includes credentials.");
+  }
+  if (signal.aborted) throw abortError();
+
+  const hostname = stripHostBrackets(url.hostname);
+  const payload = options.payload === undefined ? undefined : Buffer.from(options.payload, "utf8");
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(options.headers)) {
+    const lower = name.toLowerCase();
+    if (lower === "host" || lower === "content-length" || lower === "transfer-encoding") continue;
+    const existing = Object.keys(headers).find((key) => key.toLowerCase() === lower);
+    if (existing) delete headers[existing];
+    headers[name] = value;
+  }
+  if (!Object.keys(headers).some((name) => name.toLowerCase() === "accept-encoding")) {
+    headers["Accept-Encoding"] = "identity";
+  }
+  headers.Host = url.host;
+  if (payload) headers["Content-Length"] = String(payload.byteLength);
+  else if (method === "DELETE") headers["Content-Length"] = "0";
+
+  const requestOptions: https.RequestOptions = {
+    protocol: url.protocol,
+    hostname,
+    port: url.port || (url.protocol === "https:" ? 443 : 80),
+    path: `${url.pathname}${url.search}`,
+    method,
+    headers,
+    lookup: createPinnedLookup(pinned),
+    agent: false,
+    signal,
+  };
+  if (url.protocol === "https:") {
+    requestOptions.rejectUnauthorized = true;
+    if (isIP(hostname) === 0) requestOptions.servername = url.hostname;
+  }
+
+  const transport = url.protocol === "https:" ? https : http;
+  const overflow = () =>
+    new CaptureError(`HTTP response from ${redactUrl(label)} exceeded the ${maxBytes}-byte limit.`);
+
+  const raw = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>(
+    (resolve, reject) => {
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+        req.destroy();
+      };
+      const req = transport.request(requestOptions, (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          fail(new CaptureError(`HTTP redirect from ${redactUrl(label)} is not followed.`));
+          return;
+        }
+        const declared = headerValue(res.headers, "content-length");
+        if (declared) {
+          const length = Number(declared);
+          if (Number.isFinite(length) && length > maxBytes) {
+            fail(overflow());
+            return;
+          }
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer) => {
+          if (settled) return;
+          total += chunk.byteLength;
+          if (total > maxBytes) {
+            fail(overflow());
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          if (settled) return;
+          settled = true;
+          resolve({ status, headers: res.headers, body: Buffer.concat(chunks) });
+        });
+        res.on("error", fail);
+        res.on("close", () => {
+          if (!settled) fail(new Error("HTTP response closed before it completed."));
+        });
+      });
+      req.on("upgrade", (_res, socket) => {
+        socket.destroy();
+        fail(new Error("HTTP upgrade is not supported."));
+      });
+      req.on("error", fail);
+      req.end(payload);
+    },
+  );
+
+  const decoded = decodeBody(raw.body, headerValue(raw.headers, "content-encoding"), maxBytes, overflow);
+  return { status: raw.status, headers: raw.headers, bodyText: decoded.toString("utf8") };
+}
+
+function decodeBody(
+  body: Buffer,
+  encoding: string | undefined,
+  maxBytes: number,
+  overflow: () => Error,
+): Buffer {
+  const coding = encoding?.trim().toLowerCase();
+  if (!coding || coding === "identity" || body.byteLength === 0) return body;
+  const limits = { maxOutputLength: Math.max(1, maxBytes) };
+  let decoded: Buffer;
+  try {
+    if (coding === "gzip" || coding === "x-gzip") decoded = gunzipSync(body, limits);
+    else if (coding === "deflate") decoded = inflateSync(body, limits);
+    else if (coding === "br") decoded = brotliDecompressSync(body, limits);
+    else return body;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw overflow();
+    throw error;
+  }
+  if (decoded.byteLength > maxBytes) throw overflow();
+  return decoded;
+}
+
+function abortError(): Error {
+  const error = new Error("This operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+function headerValue(headers: http.IncomingHttpHeaders, name: string): string | undefined {
+  const value = headers[name];
+  if (value === undefined) return undefined;
+  return Array.isArray(value) ? value.join(", ") : value;
+}
+
 export async function deleteSession(
   target: HttpTarget,
   sessionId: string,
@@ -110,19 +321,20 @@ export async function deleteSession(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const url = assertHttpUrl(target.url);
-    await assertResolvedHttpHost(url);
-    const response = await fetch(url, {
+    const pinned = await requirePinnedHost(url);
+    await pinnedRequest({
+      url,
+      pinned,
       method: "DELETE",
       headers: {
         ...sanitizeHeaders(target.headers),
         "MCP-Protocol-Version": protocolVersion,
         "MCP-Session-Id": sessionId,
       },
-      redirect: "manual",
+      maxBytes: HTTP_BODY_LIMIT_BYTES,
       signal: controller.signal,
+      label: target.url,
     });
-    rejectRedirect(response, target.url);
-    await readLimitedBody(response, HTTP_BODY_LIMIT_BYTES, target.url);
   } catch {
     // Session teardown is best-effort.
   } finally {
@@ -164,13 +376,31 @@ export function assertHttpUrl(raw: string): URL {
 }
 
 export async function assertResolvedHttpHost(url: URL): Promise<void> {
-  const hostname = stripHostBrackets(url.hostname).replace(/\.$/, "").toLowerCase();
+  await resolveAndValidateHttpHost(url);
+}
+
+/**
+ * Resolves `url`'s host once and returns the address the connection must be pinned to.
+ * Throws when the host or any resolved address is blocked. Returns `undefined` only when
+ * the resolver answers with no addresses.
+ */
+export async function resolveAndValidateHttpHost(
+  url: URL,
+): Promise<{ address: string; family: 4 | 6 } | undefined> {
+  const literal = stripHostBrackets(url.hostname);
+  const hostname = literal.replace(/\.$/, "").toLowerCase();
   if (isBlockedHttpHost(hostname) || isBlockedHttpHost(url.hostname)) {
     throw new CaptureError(
       `Refusing to contact metadata or link-local address ${hostname} at ${redactUrl(url.toString())}.`,
     );
   }
-  if (LOCAL_HTTP_HOSTS.has(hostname) || isIpLiteral(hostname)) return;
+  const literalFamily = isIP(literal);
+  if (literalFamily === 4 || literalFamily === 6) {
+    return { address: literal, family: literalFamily };
+  }
+  if (LOCAL_HTTP_HOSTS.has(hostname)) {
+    return { address: "127.0.0.1", family: 4 };
+  }
 
   let resolved: Array<{ address: string; family: number }>;
   try {
@@ -180,13 +410,33 @@ export async function assertResolvedHttpHost(url: URL): Promise<void> {
     throw new CaptureError(`Cannot resolve ${hostname} for ${redactUrl(url.toString())}: ${message}`);
   }
 
+  let first: PinnedAddress | undefined;
   for (const entry of resolved) {
     if (isBlockedHttpHost(entry.address)) {
       throw new CaptureError(
         `Refusing to contact metadata or link-local address ${entry.address} resolved from ${hostname} at ${redactUrl(url.toString())}.`,
       );
     }
+    const address = stripHostBrackets(entry.address);
+    const family = isIP(address);
+    if (family !== 4 && family !== 6) {
+      throw new CaptureError(
+        `Cannot resolve ${hostname} for ${redactUrl(url.toString())}: resolver returned an invalid address.`,
+      );
+    }
+    first ??= { address, family };
   }
+  return first;
+}
+
+async function requirePinnedHost(url: URL): Promise<PinnedAddress> {
+  const pinned = await resolveAndValidateHttpHost(url);
+  if (!pinned) {
+    throw new CaptureError(
+      `Cannot resolve ${stripHostBrackets(url.hostname)} for ${redactUrl(url.toString())}: no addresses returned.`,
+    );
+  }
+  return pinned;
 }
 
 function isBlockedHttpHost(hostname: string): boolean {
@@ -317,59 +567,11 @@ function splitHextets(side: string): number[] | undefined {
   return out;
 }
 
-function isIpLiteral(hostname: string): boolean {
-  const host = stripHostBrackets(hostname);
-  return parseIpv4(host) !== undefined || ipv6ToHextets(host) !== undefined;
-}
-
 function stripHostBrackets(hostname: string): string {
   if (hostname.startsWith("[") && hostname.endsWith("]") && hostname.length >= 2) {
     return hostname.slice(1, -1);
   }
   return hostname;
-}
-
-function rejectRedirect(response: Response, url: string): void {
-  if (response.status >= 300 && response.status < 400) {
-    throw new CaptureError(`HTTP redirect from ${redactUrl(url)} is not followed.`);
-  }
-  if (response.type === "opaqueredirect") {
-    throw new CaptureError(`HTTP redirect from ${redactUrl(url)} is not followed.`);
-  }
-}
-
-async function readLimitedBody(response: Response, limit: number, url: string): Promise<string> {
-  const declared = response.headers.get("content-length");
-  if (declared) {
-    const length = Number(declared);
-    if (Number.isFinite(length) && length > limit) {
-      throw new CaptureError(`HTTP response from ${redactUrl(url)} exceeded the ${limit}-byte limit.`);
-    }
-  }
-
-  if (!response.body) {
-    const fallback = await response.arrayBuffer();
-    if (fallback.byteLength > limit) {
-      throw new CaptureError(`HTTP response from ${redactUrl(url)} exceeded the ${limit}-byte limit.`);
-    }
-    return Buffer.from(fallback).toString("utf8");
-  }
-
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw new CaptureError(`HTTP response from ${redactUrl(url)} exceeded the ${limit}-byte limit.`);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
 }
 
 function readSseResponse(body: string, id: string | number | undefined): JsonRpcMessage | undefined {

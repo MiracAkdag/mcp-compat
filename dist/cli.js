@@ -409,11 +409,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants3) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants);
+          this.rhs = optimizeExpr(this.rhs, names, constants3);
         return this;
       }
       get names() {
@@ -430,10 +430,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants3) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants);
+        this.rhs = optimizeExpr(this.rhs, names, constants3);
         return this;
       }
       get names() {
@@ -494,8 +494,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants) {
-        this.code = optimizeExpr(this.code, names, constants);
+      optimizeNames(names, constants3) {
+        this.code = optimizeExpr(this.code, names, constants3);
         return this;
       }
       get names() {
@@ -524,12 +524,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants3) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants))
+          if (n.optimizeNames(names, constants3))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -582,12 +582,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants3) {
         var _a;
-        this.else = (_a = this.else) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants);
-        if (!(super.optimizeNames(names, constants) || this.else))
+        this.else = (_a = this.else) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants3);
+        if (!(super.optimizeNames(names, constants3) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants);
+        this.condition = optimizeExpr(this.condition, names, constants3);
         return this;
       }
       get names() {
@@ -610,10 +610,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names, constants3) {
+        if (!super.optimizeNames(names, constants3))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants);
+        this.iteration = optimizeExpr(this.iteration, names, constants3);
         return this;
       }
       get names() {
@@ -649,10 +649,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names, constants3) {
+        if (!super.optimizeNames(names, constants3))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants);
+        this.iterable = optimizeExpr(this.iterable, names, constants3);
         return this;
       }
       get names() {
@@ -694,11 +694,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names, constants3) {
         var _a, _b;
-        super.optimizeNames(names, constants);
-        (_a = this.catch) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants);
+        super.optimizeNames(names, constants3);
+        (_a = this.catch) === null || _a === void 0 ? void 0 : _a.optimizeNames(names, constants3);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants3);
         return this;
       }
       get names() {
@@ -999,7 +999,7 @@ var require_codegen = __commonJS({
     function addExprNames(names, from) {
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
-    function optimizeExpr(expr, names, constants) {
+    function optimizeExpr(expr, names, constants3) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1014,14 +1014,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants[n.str];
+        const c = constants3[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants3[c.str] !== void 0);
       }
     }
     function subtractNames(names, from) {
@@ -3398,8 +3398,8 @@ var require_utils = __commonJS({
     var HOST_DELIMS = { "@": "%40", "/": "%2F", "?": "%3F", "#": "%23", ":": "%3A" };
     var HOST_DELIM_RE = /[@/?#:]/g;
     var HOST_DELIM_NO_COLON_RE = /[@/?#]/g;
-    function reescapeHostDelimiters(host, isIP) {
-      const re = isIP ? HOST_DELIM_NO_COLON_RE : HOST_DELIM_RE;
+    function reescapeHostDelimiters(host, isIP2) {
+      const re = isIP2 ? HOST_DELIM_NO_COLON_RE : HOST_DELIM_RE;
       re.lastIndex = 0;
       return host.replace(re, (ch) => HOST_DELIMS[ch]);
     }
@@ -3791,7 +3791,7 @@ var require_schemes = __commonJS({
       urnComponent.nss = (uuidComponent.uuid || "").toLowerCase();
       return urnComponent;
     }
-    var http = (
+    var http2 = (
       /** @type {SchemeHandler} */
       {
         scheme: "http",
@@ -3800,11 +3800,11 @@ var require_schemes = __commonJS({
         serialize: httpSerialize
       }
     );
-    var https = (
+    var https2 = (
       /** @type {SchemeHandler} */
       {
         scheme: "https",
-        domainHost: http.domainHost,
+        domainHost: http2.domainHost,
         parse: httpParse,
         serialize: httpSerialize
       }
@@ -3848,8 +3848,8 @@ var require_schemes = __commonJS({
     var SCHEMES = (
       /** @type {Record<SchemeName, SchemeHandler>} */
       {
-        http,
-        https,
+        http: http2,
+        https: https2,
         ws,
         wss,
         urn,
@@ -4096,12 +4096,12 @@ var require_fast_uri = __commonJS({
       const host = matches[4];
       return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
     }
-    function canonicalizeHost(parsed, options, schemeHandler, isIP) {
-      if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP)) {
+    function canonicalizeHost(parsed, options, schemeHandler, isIP2) {
+      if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP2)) {
         parsed.error = parsed.error || MALFORMED_HOST_ERROR;
         return true;
       }
-      if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP === false && nonSimpleDomain(parsed.host)) {
+      if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP2 === false && nonSimpleDomain(parsed.host)) {
         let url;
         try {
           url = new URL("http://" + parsed.host);
@@ -4117,9 +4117,9 @@ var require_fast_uri = __commonJS({
       }
       return false;
     }
-    function hasForbiddenDomainHost(parsed, options, schemeHandler, isIP) {
+    function hasForbiddenDomainHost(parsed, options, schemeHandler, isIP2) {
       return Boolean(
-        parsed.host && isIP === false && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
+        parsed.host && isIP2 === false && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
       );
     }
     function isHostOnlyURL(url) {
@@ -4142,7 +4142,7 @@ var require_fast_uri = __commonJS({
       let malformedHost = false;
       let malformedIPLiteral = false;
       let malformedScheme = false;
-      let isIP = false;
+      let isIP2 = false;
       if (options.reference === "suffix") {
         if (options.scheme) {
           uri = options.scheme + ":" + uri;
@@ -4204,15 +4204,15 @@ var require_fast_uri = __commonJS({
             const bracketedIPLiteral = isIPLiteral(parsed.host);
             const hasIPLiteralBracket = parsed.host.indexOf("[") !== -1 || parsed.host.indexOf("]") !== -1;
             const ipv6result = normalizeIPv6(parsed.host);
-            isIP = ipv6result.isIPV6 || ipv6result.isIPVFuture === true;
+            isIP2 = ipv6result.isIPV6 || ipv6result.isIPVFuture === true;
             malformedIPLiteral = hasIPLiteralBracket && (!bracketedIPLiteral || ipv6result.error === true);
-            parsed.host = isIP ? ipv6result.host : ipv6result.host.toLowerCase();
+            parsed.host = isIP2 ? ipv6result.host : ipv6result.host.toLowerCase();
             if (malformedIPLiteral) {
               parsed.error = parsed.error || MALFORMED_HOST_ERROR;
               malformedAuthorityOrPort = true;
             }
           } else {
-            isIP = true;
+            isIP2 = true;
           }
         }
         if (parsed.scheme === void 0 && parsed.userinfo === void 0 && parsed.host === void 0 && parsed.port === void 0 && parsed.query === void 0 && !parsed.path) {
@@ -4229,14 +4229,14 @@ var require_fast_uri = __commonJS({
         }
         const schemeHandler = getSchemeHandler(options.scheme || parsed.scheme);
         if (!malformedIPLiteral) {
-          malformedHost = canonicalizeHost(parsed, options, schemeHandler, isIP);
+          malformedHost = canonicalizeHost(parsed, options, schemeHandler, isIP2);
         }
         if (uri.indexOf("%") !== -1 && parsed.host !== void 0 && !malformedIPLiteral) {
-          let host = isIP ? parsed.host : normalizePercentEncoding(parsed.host, true);
-          if (!isIP) {
+          let host = isIP2 ? parsed.host : normalizePercentEncoding(parsed.host, true);
+          if (!isIP2) {
             host = normalizePercentEncoding(host.toLowerCase());
           }
-          parsed.host = isIP || options.scheme !== "null" ? reescapeHostDelimiters(host, isIP) : host;
+          parsed.host = isIP2 || options.scheme !== "null" ? reescapeHostDelimiters(host, isIP2) : host;
         }
         if (!schemeHandler || schemeHandler && !schemeHandler.skipNormalize) {
           if (parsed.path) {
@@ -8147,7 +8147,21 @@ var require_dist = __commonJS({
 });
 
 // src/cli.ts
-import { copyFileSync, existsSync as existsSync2, mkdtempSync, readFileSync as readFileSync4, realpathSync, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
+import {
+  closeSync as closeSync2,
+  constants as constants2,
+  copyFileSync,
+  existsSync as existsSync2,
+  fstatSync as fstatSync2,
+  ftruncateSync,
+  lstatSync as lstatSync6,
+  mkdtempSync,
+  openSync as openSync2,
+  readFileSync as readFileSync4,
+  realpathSync,
+  rmSync,
+  writeFileSync as writeFileSync2
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname as dirname2, join as join2, relative, resolve as resolve2 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8558,6 +8572,10 @@ function extractTools(value) {
 
 // src/mcp/http.ts
 import { lookup } from "node:dns/promises";
+import * as http from "node:http";
+import * as https from "node:https";
+import { isIP } from "node:net";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
 // src/mcp/protocol.ts
 var CLIENT_NAME = "mcp-catalog-compat";
@@ -8613,29 +8631,56 @@ var BLOCKED_HTTP_HOSTNAMES = /* @__PURE__ */ new Set([
 ]);
 async function postHttp(target, body, headers, timeoutMs) {
   const url = assertHttpUrl(target.url);
-  await assertResolvedHttpHost(url);
+  const pinned = await requirePinnedHost(url);
+  return pinnedHttpPost({
+    url,
+    pinned,
+    body,
+    headers: mergeRequestHeaders(
+      {
+        Accept: DEFAULT_ACCEPT,
+        "Content-Type": "application/json"
+      },
+      sanitizeHeaders(target.headers),
+      headers
+    ),
+    timeoutMs,
+    maxBytes: HTTP_BODY_LIMIT_BYTES,
+    target
+  });
+}
+function createPinnedLookup(pinned) {
+  const { address, family } = pinned;
+  return (_hostname, options, callback) => {
+    if (options?.all) {
+      callback(null, [{ address, family }]);
+      return;
+    }
+    callback(null, address, family);
+  };
+}
+async function pinnedHttpPost(options) {
+  const { url, pinned, body, timeoutMs } = options;
+  const target = options.target ?? { url: url.toString() };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
   try {
-    response = await fetch(url, {
+    const response = await pinnedRequest({
+      url,
+      pinned,
       method: "POST",
-      headers: mergeRequestHeaders(
-        {
-          Accept: DEFAULT_ACCEPT,
-          "Content-Type": "application/json"
-        },
-        sanitizeHeaders(target.headers),
-        headers
-      ),
-      body: JSON.stringify(body),
-      redirect: "manual",
-      signal: controller.signal
+      headers: options.headers ?? {
+        Accept: DEFAULT_ACCEPT,
+        "Content-Type": "application/json"
+      },
+      payload: JSON.stringify(body),
+      maxBytes: options.maxBytes ?? HTTP_BODY_LIMIT_BYTES,
+      signal: controller.signal,
+      label: target.url
     });
-    rejectRedirect(response, target.url);
-    const sessionId = response.headers.get("mcp-session-id") ?? void 0;
-    const contentType = response.headers.get("content-type") ?? "";
-    const bodyText = await readLimitedBody(response, HTTP_BODY_LIMIT_BYTES, target.url);
+    const sessionId = headerValue(response.headers, "mcp-session-id");
+    const contentType = headerValue(response.headers, "content-type") ?? "";
+    const bodyText = response.bodyText;
     const expectedId = "id" in body ? body.id : void 0;
     if (response.status === 202) {
       return { status: 202, message: void 0, sessionId, bodyText };
@@ -8670,24 +8715,154 @@ async function postHttp(target, body, headers, timeoutMs) {
     clearTimeout(timer);
   }
 }
+async function pinnedRequest(options) {
+  const { url, pinned, method, maxBytes, signal, label } = options;
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new CaptureError(`MCP HTTP capture only allows http: and https: URLs, not ${url.protocol}`);
+  }
+  if (isIP(pinned.address) !== pinned.family || isBlockedHttpHost(pinned.address)) {
+    throw new CaptureError(
+      `Refusing to contact metadata or link-local address ${pinned.address} at ${redactUrl(label)}.`
+    );
+  }
+  if (url.username || url.password) {
+    throw new TypeError("Request cannot be constructed from a URL that includes credentials.");
+  }
+  if (signal.aborted) throw abortError();
+  const hostname = stripHostBrackets(url.hostname);
+  const payload = options.payload === void 0 ? void 0 : Buffer.from(options.payload, "utf8");
+  const headers = {};
+  for (const [name, value] of Object.entries(options.headers)) {
+    const lower = name.toLowerCase();
+    if (lower === "host" || lower === "content-length" || lower === "transfer-encoding") continue;
+    const existing = Object.keys(headers).find((key) => key.toLowerCase() === lower);
+    if (existing) delete headers[existing];
+    headers[name] = value;
+  }
+  if (!Object.keys(headers).some((name) => name.toLowerCase() === "accept-encoding")) {
+    headers["Accept-Encoding"] = "identity";
+  }
+  headers.Host = url.host;
+  if (payload) headers["Content-Length"] = String(payload.byteLength);
+  else if (method === "DELETE") headers["Content-Length"] = "0";
+  const requestOptions = {
+    protocol: url.protocol,
+    hostname,
+    port: url.port || (url.protocol === "https:" ? 443 : 80),
+    path: `${url.pathname}${url.search}`,
+    method,
+    headers,
+    lookup: createPinnedLookup(pinned),
+    agent: false,
+    signal
+  };
+  if (url.protocol === "https:") {
+    requestOptions.rejectUnauthorized = true;
+    if (isIP(hostname) === 0) requestOptions.servername = url.hostname;
+  }
+  const transport = url.protocol === "https:" ? https : http;
+  const overflow = () => new CaptureError(`HTTP response from ${redactUrl(label)} exceeded the ${maxBytes}-byte limit.`);
+  const raw = await new Promise(
+    (resolve3, reject) => {
+      let settled = false;
+      const fail3 = (error) => {
+        if (settled) return;
+        settled = true;
+        reject(error);
+        req.destroy();
+      };
+      const req = transport.request(requestOptions, (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          fail3(new CaptureError(`HTTP redirect from ${redactUrl(label)} is not followed.`));
+          return;
+        }
+        const declared = headerValue(res.headers, "content-length");
+        if (declared) {
+          const length = Number(declared);
+          if (Number.isFinite(length) && length > maxBytes) {
+            fail3(overflow());
+            return;
+          }
+        }
+        const chunks = [];
+        let total = 0;
+        res.on("data", (chunk) => {
+          if (settled) return;
+          total += chunk.byteLength;
+          if (total > maxBytes) {
+            fail3(overflow());
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("end", () => {
+          if (settled) return;
+          settled = true;
+          resolve3({ status, headers: res.headers, body: Buffer.concat(chunks) });
+        });
+        res.on("error", fail3);
+        res.on("close", () => {
+          if (!settled) fail3(new Error("HTTP response closed before it completed."));
+        });
+      });
+      req.on("upgrade", (_res, socket) => {
+        socket.destroy();
+        fail3(new Error("HTTP upgrade is not supported."));
+      });
+      req.on("error", fail3);
+      req.end(payload);
+    }
+  );
+  const decoded = decodeBody(raw.body, headerValue(raw.headers, "content-encoding"), maxBytes, overflow);
+  return { status: raw.status, headers: raw.headers, bodyText: decoded.toString("utf8") };
+}
+function decodeBody(body, encoding, maxBytes, overflow) {
+  const coding = encoding?.trim().toLowerCase();
+  if (!coding || coding === "identity" || body.byteLength === 0) return body;
+  const limits = { maxOutputLength: Math.max(1, maxBytes) };
+  let decoded;
+  try {
+    if (coding === "gzip" || coding === "x-gzip") decoded = gunzipSync(body, limits);
+    else if (coding === "deflate") decoded = inflateSync(body, limits);
+    else if (coding === "br") decoded = brotliDecompressSync(body, limits);
+    else return body;
+  } catch (error) {
+    if (error.code === "ERR_BUFFER_TOO_LARGE") throw overflow();
+    throw error;
+  }
+  if (decoded.byteLength > maxBytes) throw overflow();
+  return decoded;
+}
+function abortError() {
+  const error = new Error("This operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+function headerValue(headers, name) {
+  const value = headers[name];
+  if (value === void 0) return void 0;
+  return Array.isArray(value) ? value.join(", ") : value;
+}
 async function deleteSession(target, sessionId, protocolVersion, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const url = assertHttpUrl(target.url);
-    await assertResolvedHttpHost(url);
-    const response = await fetch(url, {
+    const pinned = await requirePinnedHost(url);
+    await pinnedRequest({
+      url,
+      pinned,
       method: "DELETE",
       headers: {
         ...sanitizeHeaders(target.headers),
         "MCP-Protocol-Version": protocolVersion,
         "MCP-Session-Id": sessionId
       },
-      redirect: "manual",
-      signal: controller.signal
+      maxBytes: HTTP_BODY_LIMIT_BYTES,
+      signal: controller.signal,
+      label: target.url
     });
-    rejectRedirect(response, target.url);
-    await readLimitedBody(response, HTTP_BODY_LIMIT_BYTES, target.url);
   } catch {
   } finally {
     clearTimeout(timer);
@@ -8723,14 +8898,21 @@ function assertHttpUrl(raw) {
   }
   return parsed;
 }
-async function assertResolvedHttpHost(url) {
-  const hostname = stripHostBrackets(url.hostname).replace(/\.$/, "").toLowerCase();
+async function resolveAndValidateHttpHost(url) {
+  const literal = stripHostBrackets(url.hostname);
+  const hostname = literal.replace(/\.$/, "").toLowerCase();
   if (isBlockedHttpHost(hostname) || isBlockedHttpHost(url.hostname)) {
     throw new CaptureError(
       `Refusing to contact metadata or link-local address ${hostname} at ${redactUrl(url.toString())}.`
     );
   }
-  if (LOCAL_HTTP_HOSTS.has(hostname) || isIpLiteral(hostname)) return;
+  const literalFamily = isIP(literal);
+  if (literalFamily === 4 || literalFamily === 6) {
+    return { address: literal, family: literalFamily };
+  }
+  if (LOCAL_HTTP_HOSTS.has(hostname)) {
+    return { address: "127.0.0.1", family: 4 };
+  }
   let resolved;
   try {
     resolved = await lookup(hostname, { all: true });
@@ -8738,13 +8920,32 @@ async function assertResolvedHttpHost(url) {
     const message = error instanceof Error ? error.message : String(error);
     throw new CaptureError(`Cannot resolve ${hostname} for ${redactUrl(url.toString())}: ${message}`);
   }
+  let first;
   for (const entry2 of resolved) {
     if (isBlockedHttpHost(entry2.address)) {
       throw new CaptureError(
         `Refusing to contact metadata or link-local address ${entry2.address} resolved from ${hostname} at ${redactUrl(url.toString())}.`
       );
     }
+    const address = stripHostBrackets(entry2.address);
+    const family = isIP(address);
+    if (family !== 4 && family !== 6) {
+      throw new CaptureError(
+        `Cannot resolve ${hostname} for ${redactUrl(url.toString())}: resolver returned an invalid address.`
+      );
+    }
+    first ??= { address, family };
   }
+  return first;
+}
+async function requirePinnedHost(url) {
+  const pinned = await resolveAndValidateHttpHost(url);
+  if (!pinned) {
+    throw new CaptureError(
+      `Cannot resolve ${stripHostBrackets(url.hostname)} for ${redactUrl(url.toString())}: no addresses returned.`
+    );
+  }
+  return pinned;
 }
 function isBlockedHttpHost(hostname) {
   const host = stripHostBrackets(hostname).replace(/\.$/, "").toLowerCase();
@@ -8834,54 +9035,11 @@ function splitHextets(side) {
   }
   return out;
 }
-function isIpLiteral(hostname) {
-  const host = stripHostBrackets(hostname);
-  return parseIpv4(host) !== void 0 || ipv6ToHextets(host) !== void 0;
-}
 function stripHostBrackets(hostname) {
   if (hostname.startsWith("[") && hostname.endsWith("]") && hostname.length >= 2) {
     return hostname.slice(1, -1);
   }
   return hostname;
-}
-function rejectRedirect(response, url) {
-  if (response.status >= 300 && response.status < 400) {
-    throw new CaptureError(`HTTP redirect from ${redactUrl(url)} is not followed.`);
-  }
-  if (response.type === "opaqueredirect") {
-    throw new CaptureError(`HTTP redirect from ${redactUrl(url)} is not followed.`);
-  }
-}
-async function readLimitedBody(response, limit, url) {
-  const declared = response.headers.get("content-length");
-  if (declared) {
-    const length = Number(declared);
-    if (Number.isFinite(length) && length > limit) {
-      throw new CaptureError(`HTTP response from ${redactUrl(url)} exceeded the ${limit}-byte limit.`);
-    }
-  }
-  if (!response.body) {
-    const fallback = await response.arrayBuffer();
-    if (fallback.byteLength > limit) {
-      throw new CaptureError(`HTTP response from ${redactUrl(url)} exceeded the ${limit}-byte limit.`);
-    }
-    return Buffer.from(fallback).toString("utf8");
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw new CaptureError(`HTTP response from ${redactUrl(url)} exceeded the ${limit}-byte limit.`);
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString("utf8");
 }
 function readSseResponse(body, id) {
   const events = body.split(/\r?\n\r?\n/);
@@ -9434,20 +9592,20 @@ async function captureHttp(target, options = {}) {
   const timeoutMs = options.timeoutMs ?? 15e3;
   const ids = { n: 0 };
   assertHttpUrl(target.url);
-  const http = await openHttpSession(target, ids, timeoutMs);
+  const http2 = await openHttpSession(target, ids, timeoutMs);
   try {
     const listed = await listStableTools(
-      (request) => httpCall(target, request, http, timeoutMs),
-      http.session,
+      (request) => httpCall(target, request, http2, timeoutMs),
+      http2.session,
       ids
     );
-    return attachCaptureContext(toCapturedCatalog(http.session, listed), {
+    return attachCaptureContext(toCapturedCatalog(http2.session, listed), {
       transport: "http",
       http: target
     });
   } finally {
-    if (http.sessionId) {
-      await deleteSession(target, http.sessionId, http.session.protocolVersion, timeoutMs);
+    if (http2.sessionId) {
+      await deleteSession(target, http2.sessionId, http2.session.protocolVersion, timeoutMs);
     }
   }
 }
@@ -9643,8 +9801,8 @@ function readCache2(result) {
 async function stdioCall(transport, request, timeoutMs) {
   return transport.request(request, timeoutMs);
 }
-async function httpCall(target, request, http, timeoutMs) {
-  const headers = http.session.era === "modern" ? modernHeaders(http.session.protocolVersion, request.method) : legacyHeaders(http.session.protocolVersion, http.sessionId);
+async function httpCall(target, request, http2, timeoutMs) {
+  const headers = http2.session.era === "modern" ? modernHeaders(http2.session.protocolVersion, request.method) : legacyHeaders(http2.session.protocolVersion, http2.sessionId);
   const exchange = await postHttp(target, request, headers, timeoutMs);
   if (!exchange.message) {
     throw new CaptureError(`HTTP ${exchange.status} from ${redactUrl(target.url)} had no JSON-RPC response.`);
@@ -10055,22 +10213,22 @@ async function openStdioCallSession(target, timeoutMs) {
 }
 async function openHttpCallSession(target, timeoutMs) {
   const ids = { n: 0 };
-  const http = await openHttpSession2(target, ids, timeoutMs);
+  const http2 = await openHttpSession2(target, ids, timeoutMs);
   return {
-    era: http.session.era,
-    protocolVersion: http.session.protocolVersion,
+    era: http2.session.era,
+    protocolVersion: http2.session.protocolVersion,
     async callTool(name, args, callTimeoutMs) {
-      return httpCall2(target, toolCallRequest(ids, http.session, name, args), http, callTimeoutMs);
+      return httpCall2(target, toolCallRequest(ids, http2.session, name, args), http2, callTimeoutMs);
     },
     async ping(pingTimeoutMs) {
-      const response = await httpCall2(target, listRequest(ids, http.session), http, pingTimeoutMs);
+      const response = await httpCall2(target, listRequest(ids, http2.session), http2, pingTimeoutMs);
       if (isFailure(response)) {
         throw new CaptureError(`tools/list failed after a tool call: ${response.error.message}`);
       }
     },
     async close() {
-      if (http.sessionId) {
-        await deleteSession(target, http.sessionId, http.session.protocolVersion, timeoutMs);
+      if (http2.sessionId) {
+        await deleteSession(target, http2.sessionId, http2.session.protocolVersion, timeoutMs);
       }
     }
   };
@@ -10143,8 +10301,8 @@ async function initializeHttp2(target, ids, timeoutMs, requested) {
   if (exchange.sessionId) opened.sessionId = exchange.sessionId;
   return opened;
 }
-async function httpCall2(target, request, http, timeoutMs) {
-  const headers = http.session.era === "modern" ? modernHeaders2(http.session.protocolVersion, request.method) : legacyHeaders2(http.session.protocolVersion, http.sessionId);
+async function httpCall2(target, request, http2, timeoutMs) {
+  const headers = http2.session.era === "modern" ? modernHeaders2(http2.session.protocolVersion, request.method) : legacyHeaders2(http2.session.protocolVersion, http2.sessionId);
   const exchange = await postHttp(target, request, headers, timeoutMs);
   if (!exchange.message) {
     throw new CaptureError(`HTTP ${exchange.status} from ${redactUrl(target.url)} had no JSON-RPC response.`);
@@ -10759,7 +10917,7 @@ var SCHEMA_KEYWORDS = [
   entry("json-schema", "exclusiveMinimum", "witnessed", "Numeric exclusiveMinimum and Draft-04 boolean exclusiveMinimum both participate in the effective lower bound. For integer schemas, exclusiveMinimum: k is equivalent to minimum: floor(k)+1."),
   entry("json-schema", "maxLength", "witnessed", "A lowered maxLength is breaking on input and certified with a string of the failing length."),
   entry("json-schema", "minLength", "witnessed", "A raised minLength is breaking on input. Output minLength increases are a stronger guarantee."),
-  entry("json-schema", "pattern", "review", "An added pattern is breaking. A changed pattern stays review because regex-language containment is not proven."),
+  entry("json-schema", "pattern", "witnessed", "An added pattern is breaking. A changed pattern in the regular ECMA-262 fragment is decided by a minterm product-automaton inclusion prover: containment is proven, equivalent rewrites are silent, and a loss of coverage is breaking with a shortest Ajv-certified witness. Unsupported constructs (lookaround, backreferences, \\p{}), oversized repetitions, and state-budget overflows remain review."),
   entry("json-schema", "format", "witnessed", "A known input format addition is breaking. Unknown or changed formats stay review. Output format changes stay review."),
   entry("json-schema", "maxItems", "witnessed", "A lowered maxItems is breaking on input."),
   entry("json-schema", "minItems", "witnessed", "A raised minItems is breaking on input."),
@@ -10778,7 +10936,7 @@ var SCHEMA_KEYWORDS = [
   entry("json-schema", "properties", "proven", "Property schemas are walked directionally. Newly added optional input properties are compatible unless the property schema is false."),
   entry("json-schema", "patternProperties", "witnessed", "Pattern property schemas are compared. Removing a pattern on a closed object (additionalProperties false/schema or unevaluatedProperties false) is breaking and certified with a synthesized matching key."),
   entry("json-schema", "additionalProperties", "witnessed", "Open \u2192 false or open \u2192 schema is breaking on input with a certified extra-key witness. false \u2192 open on output is not compatible."),
-  entry("json-schema", "propertyNames", "witnessed", "propertyNames schemas are walked directionally. Pattern narrowing is certified with synthesized keys of lengths 1\u20134 that the baseline accepted."),
+  entry("json-schema", "propertyNames", "witnessed", "propertyNames schemas are walked directionally. Pattern narrowing is certified with the shortest key found by the pattern inclusion prover."),
   entry("json-schema", "unevaluatedProperties", "witnessed", "Open \u2192 schema / false is breaking. additionalProperties: false \u2194 unevaluatedProperties: false is equivalent on a flat object."),
   entry("json-schema", "unevaluatedItems", "witnessed", "unevaluatedItems is compared like a rest-items constraint after prefix evaluation."),
   entry("json-schema", "allOf", "witnessed", "allOf flattening intersects sibling keywords conservatively (properties/patternProperties via allOf, required/dependentRequired unions, tighter numeric and length bounds). Equivalent rewrites stay compatible."),
@@ -11161,6 +11319,651 @@ function isRecord5(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+// src/compat/regex.ts
+var DEFAULT_MAX_STATES = 15e3;
+var MAX_EXPANDED_BOUNDS = 64;
+var MAX_PATTERN_LENGTH = 2048;
+var MAX_GROUP_DEPTH = 64;
+var MAX_NFA_STATES = 8192;
+var MAX_CODE = 65535;
+var Unsupported = class extends Error {
+};
+function fail2(reason) {
+  throw new Unsupported(reason);
+}
+function normalizeRanges(ranges) {
+  const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+  const out = [];
+  for (const [lo, hi] of sorted) {
+    const last = out[out.length - 1];
+    if (last && lo <= last[1] + 1) last[1] = Math.max(last[1], hi);
+    else out.push([lo, hi]);
+  }
+  return out;
+}
+function negate(set) {
+  const out = [];
+  let next = 0;
+  for (const [lo, hi] of set) {
+    if (lo > next) out.push([next, lo - 1]);
+    next = hi + 1;
+  }
+  if (next <= MAX_CODE) out.push([next, MAX_CODE]);
+  return out;
+}
+function contains(set, code) {
+  let lo = 0;
+  let hi = set.length - 1;
+  while (lo <= hi) {
+    const mid = lo + hi >> 1;
+    const range = set[mid];
+    if (code < range[0]) hi = mid - 1;
+    else if (code > range[1]) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+function single(code) {
+  return [[code, code]];
+}
+function isSurrogate(code) {
+  return code >= 55296 && code <= 57343;
+}
+var ANY = [[0, MAX_CODE]];
+var DIGIT = [[48, 57]];
+var WORD = [
+  [48, 57],
+  [65, 90],
+  [95, 95],
+  [97, 122]
+];
+var SPACE = [
+  [9, 13],
+  [32, 32],
+  [160, 160],
+  [5760, 5760],
+  [8192, 8202],
+  [8232, 8233],
+  [8239, 8239],
+  [8287, 8287],
+  [12288, 12288],
+  [65279, 65279]
+];
+var DOT = negate([
+  [10, 10],
+  [13, 13],
+  [8232, 8233]
+]);
+var CLASS_ESCAPES = {
+  d: DIGIT,
+  D: negate(DIGIT),
+  w: WORD,
+  W: negate(WORD),
+  s: SPACE,
+  S: negate(SPACE)
+};
+var CONTROL_ESCAPES = {
+  n: 10,
+  r: 13,
+  t: 9,
+  f: 12,
+  v: 11
+};
+var Parser = class {
+  constructor(src) {
+    this.src = src;
+  }
+  src;
+  pos = 0;
+  depth = 0;
+  parse() {
+    const node = this.alternation();
+    if (this.pos < this.src.length) fail2(`Unexpected "${this.src[this.pos]}" at offset ${this.pos}`);
+    return node;
+  }
+  peek(offset = 0) {
+    return this.src[this.pos + offset];
+  }
+  alternation() {
+    const items = [this.sequence()];
+    while (this.peek() === "|") {
+      this.pos += 1;
+      items.push(this.sequence());
+    }
+    return items.length === 1 ? items[0] : { kind: "alt", items };
+  }
+  sequence() {
+    const items = [];
+    while (this.pos < this.src.length) {
+      const ch = this.peek();
+      if (ch === "|" || ch === ")") break;
+      items.push(this.term());
+    }
+    if (items.length === 0) return { kind: "empty" };
+    return items.length === 1 ? items[0] : { kind: "seq", items };
+  }
+  term() {
+    const atom = this.atom();
+    const bounds = this.quantifier();
+    if (!bounds) return atom;
+    if (atom.kind === "start" || atom.kind === "end") fail2("Anchors cannot be quantified");
+    if (this.peek() === "?") this.pos += 1;
+    return { kind: "repeat", body: atom, min: bounds[0], max: bounds[1] };
+  }
+  quantifier() {
+    const ch = this.peek();
+    if (ch === "*") {
+      this.pos += 1;
+      return [0, Infinity];
+    }
+    if (ch === "+") {
+      this.pos += 1;
+      return [1, Infinity];
+    }
+    if (ch === "?") {
+      this.pos += 1;
+      return [0, 1];
+    }
+    if (ch !== "{") return void 0;
+    const match = /^\{(\d+)(,(\d*))?\}/.exec(this.src.slice(this.pos));
+    if (!match) fail2(`Invalid quantifier at offset ${this.pos}`);
+    const min = Number(match[1]);
+    const max = match[2] === void 0 ? min : match[3] === "" ? Infinity : Number(match[3]);
+    if (max < min) fail2("Quantifier range is out of order");
+    const bound2 = max === Infinity ? min : max;
+    if (bound2 > MAX_EXPANDED_BOUNDS) fail2(`Repetition bound exceeds ${MAX_EXPANDED_BOUNDS}`);
+    this.pos += match[0].length;
+    return [min, max];
+  }
+  atom() {
+    const ch = this.peek();
+    switch (ch) {
+      case "^":
+        this.pos += 1;
+        return { kind: "start" };
+      case "$":
+        this.pos += 1;
+        return { kind: "end" };
+      case ".":
+        this.pos += 1;
+        return { kind: "chars", set: DOT };
+      case "(":
+        return this.group();
+      case "[":
+        return this.charClass();
+      case "\\": {
+        const escape2 = this.escape();
+        return { kind: "chars", set: "set" in escape2 ? escape2.set : single(escape2.code) };
+      }
+      case "*":
+      case "+":
+      case "?":
+      case "{":
+      case "}":
+      case "]":
+        fail2(`Unexpected "${ch}" at offset ${this.pos}`);
+    }
+    this.pos += 1;
+    return { kind: "chars", set: single(ch.charCodeAt(0)) };
+  }
+  group() {
+    this.pos += 1;
+    if (this.peek() === "?") {
+      const next = this.peek(1);
+      if (next !== ":") {
+        if (next === "=" || next === "!") fail2("Lookahead is not supported");
+        if (next === "<") {
+          const after = this.peek(2);
+          fail2(after === "=" || after === "!" ? "Lookbehind is not supported" : "Named groups are not supported");
+        }
+        fail2("Inline flags and other group modifiers are not supported");
+      }
+      this.pos += 2;
+    }
+    this.depth += 1;
+    if (this.depth > MAX_GROUP_DEPTH) fail2("Group nesting is too deep");
+    const body = this.alternation();
+    this.depth -= 1;
+    if (this.peek() !== ")") fail2("Unterminated group");
+    this.pos += 1;
+    return body;
+  }
+  charClass() {
+    this.pos += 1;
+    let negated = false;
+    if (this.peek() === "^") {
+      negated = true;
+      this.pos += 1;
+    }
+    const ranges = [];
+    while (this.peek() !== "]") {
+      if (this.pos >= this.src.length) fail2("Unterminated character class");
+      const first = this.classAtom();
+      if (this.peek() === "-" && this.peek(1) !== "]" && this.peek(1) !== void 0) {
+        this.pos += 1;
+        const second = this.classAtom();
+        if (!("code" in first) || !("code" in second)) fail2("Character class escape used as a range bound");
+        if (second.code < first.code) fail2("Character class range is out of order");
+        ranges.push([first.code, second.code]);
+        continue;
+      }
+      if ("code" in first) ranges.push([first.code, first.code]);
+      else ranges.push(...first.set);
+    }
+    this.pos += 1;
+    const set = normalizeRanges(ranges);
+    return { kind: "chars", set: negated ? negate(set) : set };
+  }
+  classAtom() {
+    const ch = this.peek();
+    if (ch === "\\") return this.escape();
+    this.pos += 1;
+    return { code: ch.charCodeAt(0) };
+  }
+  escape() {
+    this.pos += 1;
+    const ch = this.peek();
+    if (ch === void 0) fail2("Trailing backslash");
+    this.pos += 1;
+    if (Object.hasOwn(CLASS_ESCAPES, ch)) return { set: CLASS_ESCAPES[ch] };
+    if (Object.hasOwn(CONTROL_ESCAPES, ch)) return { code: CONTROL_ESCAPES[ch] };
+    if (ch === "x") return { code: this.hex(2) };
+    if (ch === "u") {
+      if (this.peek() === "{") fail2("Unicode code point escapes are not supported");
+      return { code: this.hex(4) };
+    }
+    if (ch === "0") {
+      const next = this.peek();
+      if (next !== void 0 && next >= "0" && next <= "9") fail2("Octal escapes are not supported");
+      return { code: 0 };
+    }
+    if (ch >= "1" && ch <= "9") fail2("Backreferences are not supported");
+    if (ch === "k") fail2("Named backreferences are not supported");
+    if (ch === "b" || ch === "B") fail2("Word boundaries are not supported");
+    if (ch === "p" || ch === "P") fail2("Unicode property escapes are not supported");
+    if (ch === "c") fail2("Control escapes are not supported");
+    const code = ch.charCodeAt(0);
+    if (code >= 33 && code <= 126 && !/[A-Za-z0-9_]/.test(ch)) return { code };
+    fail2(`Unsupported escape "\\${ch}"`);
+  }
+  hex(length) {
+    const digits = this.src.slice(this.pos, this.pos + length);
+    if (digits.length !== length || !/^[0-9A-Fa-f]+$/.test(digits)) fail2("Invalid hexadecimal escape");
+    this.pos += length;
+    const code = parseInt(digits, 16);
+    if (isSurrogate(code)) fail2("Surrogate code units are not supported");
+    return code;
+  }
+};
+function parsePattern(pattern) {
+  if (pattern.length > MAX_PATTERN_LENGTH) fail2("Pattern is too long");
+  for (let index = 0; index < pattern.length; index += 1) {
+    if (isSurrogate(pattern.charCodeAt(index))) fail2("Surrogate code units are not supported");
+  }
+  const node = new Parser(pattern).parse();
+  if (expandedBounds(node, 1) > MAX_EXPANDED_BOUNDS) {
+    fail2(`Expanded repetition bounds exceed ${MAX_EXPANDED_BOUNDS}`);
+  }
+  return node;
+}
+function expandedBounds(node, multiplier) {
+  switch (node.kind) {
+    case "seq":
+    case "alt":
+      return node.items.reduce((sum, item) => sum + expandedBounds(item, multiplier), 0);
+    case "repeat": {
+      const bound2 = node.max === Infinity ? node.min : node.max;
+      const counted = bound2 > 1 ? bound2 : 0;
+      const inner = expandedBounds(node.body, multiplier * Math.max(bound2, 1));
+      return counted * multiplier + inner;
+    }
+    default:
+      return 0;
+  }
+}
+var Alphabet = class {
+  sets = [];
+  index = /* @__PURE__ */ new Map();
+  intern(set) {
+    const key = set.map(([lo, hi]) => `${lo}-${hi}`).join(",");
+    const known = this.index.get(key);
+    if (known !== void 0) return known;
+    const id = this.sets.length;
+    this.sets.push(set);
+    this.index.set(key, id);
+    return id;
+  }
+};
+function buildNfa(node, alphabet) {
+  const states = [];
+  const any = alphabet.intern(ANY);
+  const create = () => {
+    if (states.length >= MAX_NFA_STATES) fail2("Automaton is too large");
+    states.push({ epsilon: [], start: [], end: [], edges: [] });
+    return states.length - 1;
+  };
+  const at = (id) => states[id];
+  const emit = (current, from) => {
+    switch (current.kind) {
+      case "empty":
+        return from;
+      case "chars": {
+        const to = create();
+        if (current.set.length > 0) at(from).edges.push({ set: alphabet.intern(current.set), to });
+        return to;
+      }
+      case "start": {
+        const to = create();
+        at(from).start.push(to);
+        return to;
+      }
+      case "end": {
+        const to = create();
+        at(from).end.push(to);
+        return to;
+      }
+      case "seq": {
+        let cursor = from;
+        for (const item of current.items) cursor = emit(item, cursor);
+        return cursor;
+      }
+      case "alt": {
+        const to = create();
+        for (const item of current.items) {
+          const branch = create();
+          at(from).epsilon.push(branch);
+          at(emit(item, branch)).epsilon.push(to);
+        }
+        return to;
+      }
+      case "repeat": {
+        let cursor = from;
+        for (let count2 = 0; count2 < current.min; count2 += 1) cursor = emit(current.body, cursor);
+        if (current.max === Infinity) {
+          const loop = create();
+          const body = create();
+          const to2 = create();
+          at(cursor).epsilon.push(loop);
+          at(loop).epsilon.push(body, to2);
+          at(emit(current.body, body)).epsilon.push(loop);
+          return to2;
+        }
+        const optional = current.max - current.min;
+        if (optional === 0) return cursor;
+        const to = create();
+        for (let count2 = 0; count2 < optional; count2 += 1) {
+          at(cursor).epsilon.push(to);
+          const next = emit(current.body, cursor);
+          if (next === cursor) break;
+          cursor = next;
+        }
+        at(cursor).epsilon.push(to);
+        return to;
+      }
+    }
+  };
+  const initial = create();
+  at(initial).edges.push({ set: any, to: initial });
+  const entry2 = create();
+  at(initial).epsilon.push(entry2);
+  const exit = emit(node, entry2);
+  const accept = create();
+  at(exit).epsilon.push(accept);
+  at(accept).edges.push({ set: any, to: accept });
+  return { states, initial, accept };
+}
+var PREFERRED = (() => {
+  const order = [];
+  const add = (lo, hi) => {
+    for (let code = lo; code <= hi; code += 1) if (!order.includes(code)) order.push(code);
+  };
+  add(97, 122);
+  add(48, 57);
+  add(65, 90);
+  add(32, 32);
+  for (const ch of "_-./:@") add(ch.charCodeAt(0), ch.charCodeAt(0));
+  add(33, 126);
+  return order;
+})();
+function computeMinterms(alphabet) {
+  const boundaries = /* @__PURE__ */ new Set([0, MAX_CODE + 1]);
+  for (const set of alphabet.sets) {
+    for (const [lo, hi] of set) {
+      boundaries.add(lo);
+      boundaries.add(hi + 1);
+    }
+  }
+  const points = [...boundaries].sort((a, b) => a - b);
+  const bySignature = /* @__PURE__ */ new Map();
+  for (let index = 0; index + 1 < points.length; index += 1) {
+    const lo = points[index];
+    const hi = points[index + 1] - 1;
+    const members = new Uint8Array(alphabet.sets.length);
+    let signature = "";
+    alphabet.sets.forEach((set, id) => {
+      const member = contains(set, lo);
+      members[id] = member ? 1 : 0;
+      signature += member ? "1" : "0";
+    });
+    const existing = bySignature.get(signature);
+    if (existing) existing.ranges.push([lo, hi]);
+    else bySignature.set(signature, { ranges: [[lo, hi]], members, representative: lo, rank: 0 });
+  }
+  const minterms = [...bySignature.values()];
+  for (const minterm of minterms) {
+    const preferred = PREFERRED.findIndex((code) => contains(minterm.ranges, code));
+    if (preferred >= 0) {
+      minterm.representative = PREFERRED[preferred];
+      minterm.rank = preferred;
+      continue;
+    }
+    let chosen;
+    for (const [lo, hi] of minterm.ranges) {
+      for (let code = lo; code <= hi; code += 1) {
+        if (!isSurrogate(code)) {
+          chosen = code;
+          break;
+        }
+      }
+      if (chosen !== void 0) break;
+    }
+    if (chosen === void 0) fail2("Pattern distinguishes surrogate code units");
+    minterm.representative = chosen;
+    minterm.rank = PREFERRED.length + chosen;
+  }
+  return minterms.sort((a, b) => a.rank - b.rank);
+}
+var Machine = class {
+  constructor(nfa, minterms) {
+    this.nfa = nfa;
+    this.minterms = minterms;
+    this.seen = new Uint32Array(nfa.states.length);
+  }
+  nfa;
+  minterms;
+  sets = [];
+  index = /* @__PURE__ */ new Map();
+  seen;
+  stamp = 0;
+  initial() {
+    return this.intern([this.nfa.initial], true);
+  }
+  step(id, minterm) {
+    const set = this.sets[id];
+    const cached = set.next[minterm];
+    if (cached >= 0) return cached;
+    const members = this.minterms[minterm].members;
+    const targets = [];
+    for (const state of set.states) {
+      for (const edge of this.nfa.states[state].edges) {
+        if (members[edge.set] === 1) targets.push(edge.to);
+      }
+    }
+    const result = this.intern(targets, false);
+    set.next[minterm] = result;
+    return result;
+  }
+  closure(seeds, atStart, atEnd) {
+    this.stamp += 1;
+    const stack = [];
+    const out = [];
+    const visit = (state) => {
+      if (this.seen[state] === this.stamp) return;
+      this.seen[state] = this.stamp;
+      stack.push(state);
+      out.push(state);
+    };
+    for (const seed of seeds) visit(seed);
+    while (stack.length > 0) {
+      const state = this.nfa.states[stack.pop()];
+      for (const to of state.epsilon) visit(to);
+      if (atStart) for (const to of state.start) visit(to);
+      if (atEnd) for (const to of state.end) visit(to);
+    }
+    return out;
+  }
+  intern(seeds, atStart) {
+    const closed = this.closure(seeds, atStart, false);
+    const absorbing = this.seen[this.nfa.accept] === this.stamp;
+    const states = closed.filter((state) => {
+      const node = this.nfa.states[state];
+      return state === this.nfa.accept || node.edges.length > 0 || node.end.length > 0;
+    }).sort((a, b) => a - b);
+    const key = `${atStart ? "^" : ""}${states.join(",")}`;
+    const known = this.index.get(key);
+    if (known !== void 0) return known;
+    let accepts = absorbing;
+    if (!accepts) {
+      this.closure(seeds, atStart, true);
+      accepts = this.seen[this.nfa.accept] === this.stamp;
+    }
+    const id = this.sets.length;
+    this.sets.push({ states, accepts, absorbing, next: new Int32Array(this.minterms.length).fill(-1) });
+    this.index.set(key, id);
+    return id;
+  }
+};
+function findCommonPatternMatch(left, right) {
+  const result = search(left, right, { intersect: true });
+  if (result.status === "not-subset") return result.witness;
+  return result.status === "subset" ? null : void 0;
+}
+function checkPatternContainment(oldPattern, newPattern, options) {
+  return search(oldPattern, newPattern, options ?? {});
+}
+function checkBoundedPatternContainment(oldPattern, newPattern, minLength, maxLength) {
+  return search(oldPattern, newPattern, { minLength, maxLength });
+}
+function compile(pattern) {
+  try {
+    return new RegExp(pattern);
+  } catch {
+    return fail2("Invalid regular expression");
+  }
+}
+function compileUnicode(pattern) {
+  try {
+    return new RegExp(pattern, "u");
+  } catch {
+    return void 0;
+  }
+}
+function search(oldPattern, newPattern, options) {
+  try {
+    const maxStates = options.maxStates ?? DEFAULT_MAX_STATES;
+    const minLength = Math.max(0, Math.ceil(options.minLength ?? 0));
+    const maxLength = options.maxLength ?? Infinity;
+    if (minLength > maxStates) return { status: "unknown", reason: "Automaton state budget exceeded" };
+    const oldNode = parsePattern(oldPattern);
+    const newNode = parsePattern(newPattern);
+    const oldRegex = compile(oldPattern);
+    const newRegex = compile(newPattern);
+    const alphabet = new Alphabet();
+    const oldNfa = buildNfa(oldNode, alphabet);
+    const newNfa = buildNfa(newNode, alphabet);
+    const minterms = computeMinterms(alphabet);
+    const left = new Machine(oldNfa, minterms);
+    const right = new Machine(newNfa, minterms);
+    const lefts = [];
+    const rights = [];
+    const parents = [];
+    const chars = [];
+    const depths = [];
+    const visited = /* @__PURE__ */ new Set();
+    const enqueue = (l, r, parent, char, depth) => {
+      const key = `${l}:${r}:${Math.min(depth, minLength)}`;
+      if (visited.has(key)) return true;
+      if (lefts.length >= maxStates) return false;
+      visited.add(key);
+      lefts.push(l);
+      rights.push(r);
+      parents.push(parent);
+      chars.push(char);
+      depths.push(depth);
+      return true;
+    };
+    const witnessAt = (index) => {
+      const codes = [];
+      for (let cursor = index; parents[cursor] >= 0; cursor = parents[cursor]) codes.push(chars[cursor]);
+      return codes.reverse().map((code) => String.fromCharCode(code)).join("");
+    };
+    if (maxLength < minLength) return { status: "subset" };
+    if (!enqueue(left.initial(), right.initial(), -1, 0, 0)) {
+      return { status: "unknown", reason: "Automaton state budget exceeded" };
+    }
+    for (let head = 0; head < lefts.length; head += 1) {
+      const l = lefts[head];
+      const r = rights[head];
+      const depth = depths[head];
+      const leftSet = left.sets[l];
+      const rightSet = right.sets[r];
+      if (options.intersect) {
+        if (leftSet.accepts && rightSet.accepts) {
+          const witness = witnessAt(head);
+          return oldRegex.test(witness) && newRegex.test(witness) ? { status: "not-subset", witness } : { status: "unknown", reason: "Witness was not confirmed by the JavaScript RegExp engine" };
+        }
+        if (leftSet.states.length === 0 || rightSet.states.length === 0) continue;
+        for (let minterm = 0; minterm < minterms.length; minterm += 1) {
+          const nextLeft = left.step(l, minterm);
+          const nextRight = right.step(r, minterm);
+          if (!enqueue(nextLeft, nextRight, head, minterms[minterm].representative, depth + 1)) {
+            return { status: "unknown", reason: "Automaton state budget exceeded" };
+          }
+        }
+        continue;
+      }
+      if (rightSet.absorbing) continue;
+      if (depth >= minLength && leftSet.accepts && !rightSet.accepts) {
+        const witness = witnessAt(head);
+        if (oldRegex.test(witness) !== true || newRegex.test(witness) !== false) {
+          return { status: "unknown", reason: "Witness was not confirmed by the JavaScript RegExp engine" };
+        }
+        const oldUnicode = compileUnicode(oldPattern);
+        const newUnicode = compileUnicode(newPattern);
+        if (oldUnicode && newUnicode && (oldUnicode.test(witness) !== true || newUnicode.test(witness) !== false)) {
+          return { status: "unknown", reason: "Witness was not confirmed in Unicode mode" };
+        }
+        return { status: "not-subset", witness };
+      }
+      if (leftSet.states.length === 0 || depth >= maxLength) continue;
+      for (let minterm = 0; minterm < minterms.length; minterm += 1) {
+        const nextLeft = left.step(l, minterm);
+        const nextLeftSet = left.sets[nextLeft];
+        if (nextLeftSet.states.length === 0 && !nextLeftSet.accepts) continue;
+        const nextRight = right.step(r, minterm);
+        if (right.sets[nextRight].absorbing) continue;
+        if (!enqueue(nextLeft, nextRight, head, minterms[minterm].representative, depth + 1)) {
+          return { status: "unknown", reason: "Automaton state budget exceeded" };
+        }
+      }
+    }
+    return { status: "subset" };
+  } catch (error) {
+    if (error instanceof Unsupported) return { status: "unknown", reason: error.message };
+    return { status: "unknown", reason: "Pattern analysis failed" };
+  }
+}
+
 // src/compat/witness.ts
 var DEFAULT_SAMPLES = 48;
 var EXTRA_KEY = "__mcp_compat_extra__";
@@ -11371,8 +12174,8 @@ function targetedCounterexample(baseline, candidate, direction, dialect, finding
   if (multiple !== void 0) return multiple;
   const props = propertyCountWitness(baseline, candidate, dialect);
   if (props !== void 0) return props;
-  const contains = containsWitness(baseline, candidate, dialect);
-  if (contains !== void 0) return contains;
+  const contains2 = containsWitness(baseline, candidate, dialect);
+  if (contains2 !== void 0) return contains2;
   const conditional = conditionalWitness(baseline, candidate, dialect);
   if (conditional !== void 0) return conditional;
   const tuple = tupleWitness(baseline, candidate, dialect);
@@ -13287,15 +14090,272 @@ function compareStringBounds(baseline, candidate, path, ctx) {
       "Candidate removes the previous pattern."
     );
   } else if (oldPattern !== void 0 && newPattern !== void 0 && oldPattern !== newPattern) {
-    push(
-      ctx,
-      "review",
-      "PATTERN_CHANGED",
-      path,
-      "Pattern changed. Proving one regular language contains the other is out of scope, so this needs review."
-    );
+    comparePattern(baseline, candidate, oldPattern, newPattern, path, ctx);
   }
   compareUniqueItems(baseline, candidate, path, ctx);
+}
+var patternCache = /* @__PURE__ */ new Map();
+var patternWitnesses = /* @__PURE__ */ new WeakMap();
+function patternContainment(from, to) {
+  const key = JSON.stringify([from, to]);
+  const cached = patternCache.get(key);
+  if (cached) return cached;
+  let result;
+  try {
+    new RegExp(from, "u");
+    new RegExp(to, "u");
+    result = checkPatternContainment(from, to);
+  } catch {
+    result = { status: "unknown", reason: "Pattern is not a valid Unicode regular expression" };
+  }
+  if (patternCache.size >= 512) patternCache.clear();
+  patternCache.set(key, result);
+  return result;
+}
+var intersectionCache = /* @__PURE__ */ new Map();
+function patternIntersection(left, right) {
+  const key = JSON.stringify([left, right]);
+  if (intersectionCache.has(key)) return intersectionCache.get(key);
+  const result = findCommonPatternMatch(left, right);
+  if (intersectionCache.size >= 512) intersectionCache.clear();
+  intersectionCache.set(key, result);
+  return result;
+}
+function comparePattern(baseline, candidate, oldPattern, newPattern, path, ctx) {
+  const input = ctx.direction === "input";
+  const [from, to] = input ? [oldPattern, newPattern] : [newPattern, oldPattern];
+  const accepting = input ? baseline : candidate;
+  const review = (reason) => push(ctx, "review", "PATTERN_CHANGED", path, `Pattern changed and containment is not proven: ${reason}.`);
+  const result = patternContainment(from, to);
+  if (result.status === "unknown") {
+    review(result.reason);
+    return;
+  }
+  if (result.status === "subset") {
+    const reverse = patternContainment(to, from);
+    if (reverse.status === "subset") return;
+    if (input) {
+      push(ctx, "compatible", "PATTERN_WIDENED", path, `Pattern ${newPattern} accepts every string accepted by ${oldPattern}.`);
+    } else {
+      push(ctx, "compatible", "PATTERN_NARROWED", path, `Output pattern ${newPattern} only produces strings accepted by ${oldPattern}.`);
+    }
+    return;
+  }
+  const types = typeSet2(accepting.type);
+  const tokens = pathTokens(relativePath(path, ctx.rootPath));
+  if (types && !types.has("string") && !endsInPropertyNames(tokens)) return;
+  const candidates = [result.witness];
+  const minLength = typeof accepting.minLength === "number" ? accepting.minLength : 0;
+  const maxLength = typeof accepting.maxLength === "number" ? accepting.maxLength : Infinity;
+  if (result.witness.length < minLength || result.witness.length > maxLength) {
+    const bounded = checkBoundedPatternContainment(from, to, minLength, maxLength);
+    if (bounded.status === "subset") return;
+    if (bounded.status === "not-subset") candidates.unshift(bounded.witness);
+  }
+  for (const value of valueSet(accepting) ?? []) {
+    if (typeof value === "string") candidates.push(value);
+  }
+  for (const local of candidates) {
+    const witness = liftPatternWitness(ctx, path, tokens, local);
+    if (witness === void 0) continue;
+    if (input) {
+      push(ctx, "breaking", "PATTERN_NARROWED", path, `Pattern ${newPattern} rejects ${shortJson3(local)}, which ${oldPattern} accepted.`);
+    } else {
+      push(ctx, "breaking", "PATTERN_WIDENED", path, `Output pattern ${newPattern} can produce ${shortJson3(local)}, which ${oldPattern} rejected.`);
+    }
+    patternWitnesses.set(ctx.findings[ctx.findings.length - 1], witness);
+    return;
+  }
+  review("no distinguishing witness could be certified against the original schemas");
+}
+function pathTokens(path) {
+  return path === "" ? [] : path.replace(/^\//, "").split("/").map(decodePointer);
+}
+var COMPOSITION_TOKENS = /* @__PURE__ */ new Set(["anyOf", "oneOf", "allOf", "not", "then", "else"]);
+function endsInPropertyNames(tokens) {
+  let propertyName = false;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === "propertyNames") {
+      propertyName = true;
+      continue;
+    }
+    if (COMPOSITION_TOKENS.has(token)) {
+      if (token === "anyOf" || token === "oneOf" || token === "allOf") index += 1;
+      continue;
+    }
+    propertyName = false;
+    if (token === "properties" || token === "patternProperties" || token === "dependentSchemas" || token === "prefixItems") {
+      index += 1;
+    }
+  }
+  return propertyName;
+}
+function liftPatternWitness(ctx, path, tokens, local) {
+  const input = ctx.direction === "input";
+  const root = input ? ctx.baselineRoot : ctx.candidateRoot;
+  const dialect = input ? ctx.baselineDialect : ctx.candidateDialect;
+  const certify = (value) => certifyRoot(ctx, value, ctx.direction);
+  if (tokens.length === 0) return certify(local) ? local : void 0;
+  const lifter = new PatternLifter(root, dialect);
+  for (const value of lifter.lift(root, tokens, local)) {
+    if (certify(value)) return value;
+  }
+  const lifted = liftWitness(
+    ctx.rawBaseline,
+    ctx.rawCandidate,
+    relativePath(path, ctx.rootPath),
+    local,
+    ctx.baselineDialect,
+    input ? "PATTERN_NARROWED" : "PATTERN_WIDENED",
+    ctx.direction
+  );
+  return lifted !== void 0 && certify(lifted) ? lifted : void 0;
+}
+var PatternLifter = class {
+  constructor(root, dialect) {
+    this.root = root;
+    this.dialect = dialect;
+  }
+  root;
+  dialect;
+  minimal(schema) {
+    return generateMinimalValid(schema, { dialect: this.dialect, rootSchema: this.root });
+  }
+  object(schema) {
+    const value = this.minimal(schema);
+    return isRecord7(value) ? value : {};
+  }
+  array(schema) {
+    const value = this.minimal(schema);
+    return Array.isArray(value) ? value : [];
+  }
+  lift(schema, tokens, local) {
+    if (tokens.length === 0) return [local];
+    const node = isRecord7(schema) ? flattenSchema(schema) : {};
+    const [head, ...rest] = tokens;
+    const child = (value) => isSchema3(value) ? value : true;
+    const wrap = (values, make) => values.slice(0, 8).flatMap(make).slice(0, 24);
+    switch (head) {
+      case "properties": {
+        const [name, ...tail] = rest;
+        if (name === void 0) return [];
+        const base = this.object(node);
+        return wrap(this.lift(child(asRecord2(node.properties)[name]), tail, local), (value) => [
+          { ...base, [name]: value },
+          { [name]: value }
+        ]);
+      }
+      case "patternProperties": {
+        const [pattern, ...tail] = rest;
+        if (pattern === void 0) return [];
+        const key = this.keyFor(pattern, Object.keys(asRecord2(node.properties)));
+        if (key === void 0) return [];
+        const base = this.object(node);
+        return wrap(this.lift(child(asRecord2(node.patternProperties)[pattern]), tail, local), (value) => [
+          { ...base, [key]: value },
+          { [key]: value }
+        ]);
+      }
+      case "additionalProperties":
+      case "unevaluatedProperties": {
+        const names = asRecord2(node.properties);
+        const patterns = Object.keys(asRecord2(node.patternProperties));
+        const key = ["x", "extra", "k0", "_extra"].find(
+          (name) => !Object.hasOwn(names, name) && !patterns.some((pattern) => safeTest(pattern, name))
+        );
+        if (key === void 0) return [];
+        const base = this.object(node);
+        return wrap(this.lift(child(node[head]), rest, local), (value) => [{ ...base, [key]: value }, { [key]: value }]);
+      }
+      case "propertyNames": {
+        const base = this.object(node);
+        const values = this.propertyValues(node, local);
+        return wrap(this.lift(child(node.propertyNames), rest, local), (name) => {
+          if (typeof name !== "string") return [];
+          return values.flatMap((value) => [{ [name]: value }, { ...base, [name]: value }]);
+        });
+      }
+      case "items":
+      case "prefixItems":
+      case "unevaluatedItems": {
+        const view = tupleView(node, this.dialect);
+        const indexed = head === "prefixItems";
+        const index = indexed ? Number(rest[0]) : view.prefix.length;
+        const slot = head === "unevaluatedItems" ? child(node.unevaluatedItems) : indexed ? view.prefix[index] ?? view.rest : view.rest;
+        const base = this.array(node);
+        return wrap(this.lift(slot, indexed ? rest.slice(1) : rest, local), (value) => {
+          const filled = [...base];
+          while (filled.length <= index) filled.push(this.minimal(view.prefix[filled.length] ?? view.rest) ?? null);
+          filled[index] = value;
+          return [filled, filled.slice(0, index + 1)];
+        });
+      }
+      case "contains": {
+        const base = this.array(node);
+        const count2 = Math.min(Math.max(effectiveMinContains(node) ?? 1, 1), 16);
+        return wrap(this.lift(child(node.contains), rest, local), (value) => {
+          const items = Array.from({ length: count2 }, () => value);
+          return [items, [...items, ...base.slice(count2)]];
+        });
+      }
+      case "anyOf":
+      case "oneOf":
+      case "allOf": {
+        const branches = (asArray(node[head]) ?? [true]).map(child);
+        const tail = rest.slice(1);
+        if (tail.length === 0) return [local];
+        return branches.flatMap((branch) => this.lift(branch, tail, local)).slice(0, 24);
+      }
+      case "not":
+      case "then":
+      case "else":
+        return this.lift(child(node[head]), rest, local);
+      case "dependentSchemas": {
+        const [trigger, ...tail] = rest;
+        if (trigger === void 0) return [];
+        const triggerValue = this.minimal(child(asRecord2(node.properties)[trigger])) ?? "";
+        return wrap(
+          this.lift(child(asRecord2(node.dependentSchemas)[trigger]), tail, local),
+          (value) => isRecord7(value) ? [{ ...this.object(node), [trigger]: triggerValue, ...value }] : [value]
+        );
+      }
+      default:
+        return [];
+    }
+  }
+  keyFor(pattern, forbidden) {
+    const known = synthesizePatternKey(pattern, [], forbidden);
+    if (known !== void 0) return known;
+    const generated = checkPatternContainment(pattern, "[]");
+    return generated.status === "not-subset" && !forbidden.includes(generated.witness) ? generated.witness : void 0;
+  }
+  propertyValues(node, key) {
+    const schemas = [];
+    const properties = asRecord2(node.properties);
+    if (Object.hasOwn(properties, key) && isSchema3(properties[key])) schemas.push(properties[key]);
+    for (const [pattern, value] of Object.entries(asRecord2(node.patternProperties))) {
+      if (isSchema3(value) && safeTest(pattern, key)) schemas.push(value);
+    }
+    if (schemas.length === 0) schemas.push(extraSchema(node));
+    const values = [];
+    for (const schema of schemas) {
+      if (schema === true) values.push("");
+      else if (schema !== false) {
+        const value = this.minimal(schema);
+        if (value !== void 0) values.push(value);
+      }
+    }
+    values.push("", 0, null, true, [], {});
+    return values;
+  }
+};
+function safeTest(pattern, value) {
+  try {
+    return new RegExp(pattern, "u").test(value);
+  } catch {
+    return false;
+  }
 }
 function effectiveMinContains(schema) {
   if (!("contains" in schema) && typeof schema.minContains !== "number") return void 0;
@@ -13908,6 +14968,10 @@ function compareOneOf(baseline, candidate, path, ctx) {
       `${path}/oneOf`,
       "Candidate oneOf accepts a baseline value in zero or several branches, so exact-one semantics fail."
     );
+    if (typeof overlap === "string" && oneOfPatternIntersections(baseline, candidate).includes(overlap)) {
+      const witness = liftPatternWitness(ctx, path, pathTokens(relativePath(path, ctx.rootPath)), overlap);
+      if (witness !== void 0) patternWitnesses.set(ctx.findings[ctx.findings.length - 1], witness);
+    }
   }
   if (ctx.direction === "output") {
     const violated = outputViolatedWitness(ctx, overlap);
@@ -13924,7 +14988,9 @@ function compareOneOf(baseline, candidate, path, ctx) {
   const oldOneOfBranches = asArray(baseline.oneOf);
   const newOneOfBranches = asArray(candidate.oneOf);
   const oneOfCountChanged = !!oldOneOfBranches && !!newOneOfBranches && oldHas && newHas && oldOneOfBranches.length !== newOneOfBranches.length;
-  if (!oneOfCountChanged && compositionEquivalent(baseline, candidate, ctx) && overlap === void 0) return;
+  if (!oneOfCountChanged && overlap === void 0 && !(ctx.direction === "input" && oneOfPatternsMayOverlap(baseline, candidate)) && compositionEquivalent(baseline, candidate, ctx)) {
+    return;
+  }
   const oldBranches = asArray(baseline.oneOf);
   const newBranches = asArray(candidate.oneOf);
   if (!oldHas || !newHas || !oldBranches || !newBranches) {
@@ -13972,7 +15038,39 @@ function compareOneOf(baseline, candidate, path, ctx) {
     }
     walk(oldBranch, newBranch, `${path}/oneOf/${index}`, ctx);
   }
-  if (overlap === void 0) suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate);
+  if (overlap === void 0) {
+    suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate);
+    if (ctx.direction === "input") guardOneOfPatternWidening(ctx, mark, newSorted, `${path}/oneOf`);
+  }
+}
+function oneOfPatternsMayOverlap(baseline, candidate) {
+  const before = new Set((asArray(baseline.oneOf) ?? []).map((branch) => isRecord7(branch) ? branch.pattern : void 0));
+  const branches = (asArray(candidate.oneOf) ?? []).filter(isSchema3);
+  return branches.some(
+    (branch, index) => isRecord7(branch) && typeof branch.pattern === "string" && !before.has(branch.pattern) && !patternDisjointFromSiblings(branch.pattern, branches, index)
+  );
+}
+function patternDisjointFromSiblings(pattern, branches, index) {
+  return branches.every((sibling, other) => {
+    if (other === index || sibling === false) return true;
+    if (!isRecord7(sibling)) return false;
+    const types = typeSet2(sibling.type);
+    if (types && !types.has("string")) return true;
+    const values = valueSet(sibling);
+    if (values) return !values.some((value) => typeof value === "string" && safeTest(pattern, value));
+    return typeof sibling.pattern === "string" && patternIntersection(pattern, sibling.pattern) === null;
+  });
+}
+function guardOneOfPatternWidening(ctx, mark, branches, path) {
+  branches.forEach((branch, index) => {
+    const widened = ctx.findings.slice(mark).find((finding) => finding.path === `${path}/${index}` && finding.code === "PATTERN_WIDENED" && finding.severity === "compatible");
+    if (!widened || !isRecord7(branch) || typeof branch.pattern !== "string") return;
+    const pattern = branch.pattern;
+    if (patternDisjointFromSiblings(pattern, branches, index)) return;
+    widened.severity = "review";
+    widened.code = "PATTERN_CHANGED";
+    widened.message = `Pattern ${pattern} widens a oneOf branch that may now overlap another branch.`;
+  });
 }
 function compareMcpHeader(baseline, candidate, path, ctx) {
   if (ctx.direction !== "input") return;
@@ -14030,6 +15128,13 @@ function annotateFindings(findings, start, ctx) {
     }
     if (finding.severity === "compatible") {
       finding.proof = "proven";
+      continue;
+    }
+    if (patternWitnesses.has(finding)) {
+      finding.witness = patternWitnesses.get(finding);
+      finding.witnessDirection = witnessDirection(ctx, finding);
+      finding.witnessCertified = true;
+      finding.proof = "witness";
       continue;
     }
     const local = targetedWitnessFor(finding, ctx) ?? generateCounterexample(ctx.rawBaseline, ctx.rawCandidate, {
@@ -14709,6 +15814,11 @@ function compositionEquivalent(baseline, candidate, ctx) {
   if (!validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)) return false;
   const left = generateSamples(baseline, ctx.baselineDialect);
   const right = generateSamples(candidate, ctx.candidateDialect);
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    left.push(...branchPatternSamples(baseline, candidate, key));
+    right.push(...branchPatternSamples(candidate, baseline, key));
+  }
+  left.push(...oneOfPatternIntersections(baseline, candidate));
   if (ctx.direction === "input") {
     return left.every(
       (sample) => isValidAgainst(baseline, sample, ctx.baselineDialect) !== true || isValidAgainst(candidate, sample, ctx.candidateDialect) === true
@@ -14753,7 +15863,7 @@ function suppressUncertifiedCompositionBreaks(ctx, mark, baseline, candidate) {
   if (!compositionEquivalent(baseline, candidate, ctx)) return;
   for (let index = ctx.findings.length - 1; index >= mark; index -= 1) {
     const finding = ctx.findings[index];
-    if (finding?.severity === "breaking") ctx.findings.splice(index, 1);
+    if (finding?.severity === "breaking" && !patternWitnesses.has(finding)) ctx.findings.splice(index, 1);
   }
 }
 function oneOfOverlapWitness2(baseline, candidate, ctx) {
@@ -14765,7 +15875,10 @@ function oneOfOverlapWitness2(baseline, candidate, ctx) {
     "abc",
     "ab",
     "abcd",
-    "a"
+    "a",
+    ...branchPatternSamples(baseline, candidate, "oneOf"),
+    ...branchPatternSamples(candidate, baseline, "oneOf"),
+    ...oneOfPatternIntersections(baseline, candidate)
   ];
   for (const sample of samples) {
     if (isValidAgainst(baseline, sample, ctx.baselineDialect) !== true) continue;
@@ -14775,6 +15888,36 @@ function oneOfOverlapWitness2(baseline, candidate, ctx) {
     if (matches !== 1) return sample;
   }
   return void 0;
+}
+function branchPatternSamples(from, to, key) {
+  const patterns = (schema) => (asArray(schema[key]) ?? []).flatMap(
+    (branch) => isRecord7(branch) && typeof branch.pattern === "string" ? [branch.pattern] : []
+  );
+  const before = patterns(from);
+  const after = patterns(to);
+  const samples = [];
+  for (const left of before.filter((pattern) => !after.includes(pattern)).slice(0, 4)) {
+    for (const right of after.filter((pattern) => !before.includes(pattern)).slice(0, 4)) {
+      const result = patternContainment(left, right);
+      if (result.status === "not-subset") samples.push(result.witness);
+    }
+  }
+  return samples;
+}
+function oneOfPatternIntersections(baseline, candidate) {
+  const patterns = (schema) => (asArray(schema.oneOf) ?? []).map(
+    (branch) => isRecord7(branch) && typeof branch.pattern === "string" ? branch.pattern : void 0
+  );
+  const before = new Set(patterns(baseline));
+  const after = patterns(candidate);
+  const samples = [];
+  for (const changed of after.filter((pattern) => pattern !== void 0 && !before.has(pattern)).slice(0, 4)) {
+    for (const sibling of after.filter((pattern) => pattern !== void 0 && pattern !== changed).slice(0, 8)) {
+      const common = patternIntersection(changed, sibling);
+      if (typeof common === "string") samples.push(common);
+    }
+  }
+  return samples;
 }
 function extraSchema(schema) {
   if (schema.additionalProperties === false) return false;
@@ -14869,12 +16012,12 @@ function arrayContainsDisjointFromItems(schema) {
   const minContains = typeof schema.minContains === "number" ? schema.minContains : 1;
   if (minContains <= 0) return false;
   const items = schema.items ?? true;
-  const contains = schema.contains;
-  if (isRecord7(contains) && "const" in contains) {
-    return isValidAgainst(items, contains.const, detectDialect(schema)) === false;
+  const contains2 = schema.contains;
+  if (isRecord7(contains2) && "const" in contains2) {
+    return isValidAgainst(items, contains2.const, detectDialect(schema)) === false;
   }
   const itemTypes = typeSet2(isRecord7(items) ? items.type : void 0);
-  const containsTypes = typeSet2(isRecord7(contains) ? contains.type : void 0);
+  const containsTypes = typeSet2(isRecord7(contains2) ? contains2.type : void 0);
   if (!itemTypes || !containsTypes) return false;
   return [...containsTypes].every((type) => !covers(itemTypes, type) && !(type === "number" && itemTypes.has("integer")));
 }
@@ -15109,6 +16252,219 @@ function worstSeverity(findings) {
   if (findings.some((finding) => finding.severity === "breaking")) return "breaking";
   if (findings.some((finding) => finding.severity === "review")) return "review";
   return "compatible";
+}
+
+// src/extract-traces.ts
+import { closeSync, constants, fstatSync, lstatSync as lstatSync3, openSync, readSync } from "node:fs";
+var DEFAULT_EXTRACT_MAX_BYTES = 20 * 1024 * 1024;
+var REDACTED_VALUE = "[redacted]";
+var MAX_DEPTH2 = 128;
+var MAX_EMBEDDED_ATTEMPTS = 8;
+var ExtractError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ExtractError";
+  }
+};
+function extractTracesFromText(text, options) {
+  const collector = {
+    stripKeys: (options?.stripKeys ?? []).filter((key) => key.length > 0).map((key) => key.toLowerCase()),
+    dedupe: options?.dedupe !== false,
+    seen: /* @__PURE__ */ new Set(),
+    traces: [],
+    duplicatesRemoved: 0
+  };
+  const body = text.charCodeAt(0) === 65279 ? text.slice(1) : text;
+  const lines = body.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
+  const scannedLines = lines.length;
+  let skippedLines = 0;
+  const document = lines.length > 1 ? parseJsonContainer(body.trim()) : void 0;
+  if (document !== void 0) {
+    if (collect(document, collector, 0) === 0) skippedLines = scannedLines;
+  } else {
+    for (const line of lines) {
+      if (collectLine(line, collector) === 0) skippedLines += 1;
+    }
+  }
+  return {
+    traces: collector.traces,
+    scannedLines,
+    skippedLines,
+    duplicatesRemoved: collector.duplicatesRemoved
+  };
+}
+function extractTracesFromFile(path, options) {
+  const maxBytes = options?.maxBytes ?? DEFAULT_EXTRACT_MAX_BYTES;
+  const rejectSymlinks = options?.rejectSymlinks ?? true;
+  if (!Number.isFinite(maxBytes) || maxBytes < 0) {
+    throw new ExtractError(`maxBytes must be a non-negative finite number.`);
+  }
+  let linkStat;
+  try {
+    linkStat = lstatSync3(path);
+  } catch (error) {
+    throw cannotRead(path, error);
+  }
+  if (rejectSymlinks && linkStat.isSymbolicLink()) {
+    throw new ExtractError(`${path}: refusing to load a symlink.`);
+  }
+  if (!linkStat.isSymbolicLink()) {
+    if (!linkStat.isFile()) throw new ExtractError(`${path}: log path is not a regular file.`);
+    if (linkStat.size > maxBytes) throw tooLarge(path, maxBytes);
+  }
+  const noFollow = rejectSymlinks && typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+  let fd;
+  try {
+    fd = openSync(path, constants.O_RDONLY | noFollow);
+  } catch (error) {
+    throw cannotRead(path, error);
+  }
+  let raw;
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new ExtractError(`${path}: log path is not a regular file.`);
+    if (stat.size > maxBytes) throw tooLarge(path, maxBytes);
+    const limit = Math.floor(maxBytes);
+    const buffer = Buffer.alloc(Math.min(stat.size, limit) + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const read = readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (read === 0) break;
+      offset += read;
+    }
+    if (offset > limit) throw tooLarge(path, maxBytes);
+    if (offset === buffer.length) {
+      throw new ExtractError(`${path}: file changed while reading.`);
+    }
+    raw = buffer.subarray(0, offset);
+  } catch (error) {
+    if (error instanceof ExtractError) throw error;
+    throw cannotRead(path, error);
+  } finally {
+    closeSync(fd);
+  }
+  return extractTracesFromText(raw.toString("utf8"), options);
+}
+function formatTracesJsonl(traces) {
+  return traces.map((trace) => `${JSON.stringify(trace)}
+`).join("");
+}
+function collectLine(line, collector) {
+  const direct = parseJsonContainer(line);
+  if (direct !== void 0) return collect(direct, collector, 0);
+  if (line.startsWith("{")) return 0;
+  if (!line.endsWith("}") && !line.endsWith("]")) return 0;
+  let attempts = 0;
+  for (let index = 1; index < line.length && attempts < MAX_EMBEDDED_ATTEMPTS; index += 1) {
+    const char = line[index];
+    if (char !== "{" && char !== "[") continue;
+    attempts += 1;
+    const embedded = parseJsonContainer(line.slice(index));
+    if (embedded !== void 0) return collect(embedded, collector, 0);
+  }
+  return 0;
+}
+function collect(value, collector, depth) {
+  if (depth > MAX_DEPTH2) return 0;
+  if (Array.isArray(value)) {
+    let found = 0;
+    for (const item of value) found += collect(item, collector, depth + 1);
+    return found;
+  }
+  if (!isPlainObject(value)) return 0;
+  if (own(value, "method") === "tools/call") {
+    const entry2 = toTrace(value, collector.stripKeys);
+    if (!entry2) return 0;
+    if (collector.dedupe) {
+      const signature = stableStringify([entry2.tool, entry2.arguments]);
+      if (collector.seen.has(signature)) {
+        collector.duplicatesRemoved += 1;
+        return 1;
+      }
+      collector.seen.add(signature);
+    }
+    collector.traces.push(entry2);
+    return 1;
+  }
+  const messages = own(value, "messages");
+  if (Array.isArray(messages)) return collect(messages, collector, depth + 1);
+  return 0;
+}
+function toTrace(message, stripKeys) {
+  const params = own(message, "params");
+  if (!isPlainObject(params)) return void 0;
+  const name = own(params, "name");
+  if (typeof name !== "string" || name.length === 0) return void 0;
+  const rawArgs = own(params, "arguments");
+  const args = rawArgs === void 0 ? {} : rawArgs;
+  if (!isPlainObject(args)) return void 0;
+  const id = own(message, "id");
+  let traceId;
+  if (typeof id === "string") traceId = id;
+  else if (typeof id === "number" && Number.isFinite(id)) traceId = String(id);
+  else if (id !== void 0 && id !== null) return void 0;
+  let cloned;
+  try {
+    cloned = cloneObject(args, stripKeys, 0);
+  } catch (error) {
+    if (error instanceof TooDeepError) return void 0;
+    throw error;
+  }
+  const entry2 = { tool: name, arguments: cloned };
+  if (traceId !== void 0) entry2.id = traceId;
+  return entry2;
+}
+var TooDeepError = class extends Error {
+};
+function cloneObject(value, stripKeys, depth) {
+  if (depth > MAX_DEPTH2) throw new TooDeepError();
+  const cloned = /* @__PURE__ */ Object.create(null);
+  for (const key of Object.keys(value)) {
+    Object.defineProperty(cloned, key, {
+      value: shouldRedact(key, stripKeys) ? REDACTED_VALUE : cloneValue(value[key], stripKeys, depth + 1),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
+  }
+  return cloned;
+}
+function cloneValue(value, stripKeys, depth) {
+  if (Array.isArray(value)) {
+    if (depth > MAX_DEPTH2) throw new TooDeepError();
+    return value.map((item) => cloneValue(item, stripKeys, depth + 1));
+  }
+  if (isPlainObject(value)) return cloneObject(value, stripKeys, depth);
+  return value;
+}
+function shouldRedact(key, stripKeys) {
+  if (stripKeys.length === 0) return false;
+  const lower = key.toLowerCase();
+  return stripKeys.some((needle) => lower.includes(needle));
+}
+function parseJsonContainer(text) {
+  if (!text.startsWith("{") && !text.startsWith("[")) return void 0;
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) || isPlainObject(parsed) ? parsed : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function own(value, key) {
+  return Object.prototype.hasOwnProperty.call(value, key) ? value[key] : void 0;
+}
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function cannotRead(path, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return new ExtractError(`Cannot read ${path}: ${message}`);
+}
+function tooLarge(path, maxBytes) {
+  return new ExtractError(`${path}: file exceeds the ${maxBytes}-byte log size limit.`);
 }
 
 // src/git.ts
@@ -15461,7 +16817,7 @@ function isHostId(value) {
 }
 
 // src/policy.ts
-import { lstatSync as lstatSync3, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { lstatSync as lstatSync4, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
 var POLICY_MAX_BYTES = 1 * 1024 * 1024;
 var TOP_LEVEL_KEYS = /* @__PURE__ */ new Set(["version", "failOn", "reportDescriptions", "waivers"]);
 var WAIVER_KEYS = /* @__PURE__ */ new Set(["rule", "tool", "path", "owner", "expires", "reason", "adr"]);
@@ -15479,7 +16835,7 @@ function loadPolicyFile(path, options) {
   const rejectSymlinks = options?.rejectSymlinks ?? true;
   let lst;
   try {
-    lst = lstatSync3(path);
+    lst = lstatSync4(path);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new PolicyError(`Cannot read policy ${path}: ${message}`);
@@ -16009,7 +17365,7 @@ function sarifMessage(finding) {
 }
 
 // src/replay.ts
-import { lstatSync as lstatSync4, readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
+import { lstatSync as lstatSync5, readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
 var REPLAY_SCHEMA_VERSION = "mcp-catalog-compat.replay.v1";
 var DEFAULT_TRACES_MAX_BYTES = DEFAULT_CATALOG_MAX_BYTES;
 var DANGEROUS_JSON_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -16024,7 +17380,7 @@ function loadTracesFile(path, options) {
   const rejectSymlinks = options?.rejectSymlinks ?? true;
   let linkStat;
   try {
-    linkStat = lstatSync4(path);
+    linkStat = lstatSync5(path);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new ReplayError(`Cannot read ${path}: ${message}`);
@@ -16240,13 +17596,13 @@ function tracesFromUnknown(value, source) {
   if (Array.isArray(value)) {
     return value.map((entry2, index) => normalizeTrace(entry2, `${source}: traces[${index}]`));
   }
-  if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, "traces")) {
+  if (isPlainObject2(value) && Object.prototype.hasOwnProperty.call(value, "traces")) {
     if (!Array.isArray(value.traces)) {
       throw new ReplayError(`${source}: "traces" must be an array.`);
     }
     return value.traces.map((entry2, index) => normalizeTrace(entry2, `${source}: traces[${index}]`));
   }
-  if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, "tool")) {
+  if (isPlainObject2(value) && Object.prototype.hasOwnProperty.call(value, "tool")) {
     return [normalizeTrace(value, `${source}: trace`)];
   }
   throw new ReplayError(
@@ -16270,14 +17626,14 @@ function tracesFromJsonl(text, source) {
   return traces;
 }
 function normalizeTrace(value, source) {
-  if (!isPlainObject(value)) {
+  if (!isPlainObject2(value)) {
     throw new ReplayError(`${source}: trace must be a JSON object.`);
   }
   const tool = value.tool;
   if (typeof tool !== "string" || tool.length === 0) {
     throw new ReplayError(`${source}: "tool" must be a non-empty string.`);
   }
-  if (!isPlainObject(value.arguments)) {
+  if (!isPlainObject2(value.arguments)) {
     throw new ReplayError(`${source}: "arguments" must be a plain object.`);
   }
   const entry2 = {
@@ -16299,7 +17655,7 @@ function normalizeTrace(value, source) {
   return entry2;
 }
 function reviveSafeJson2(_key, value) {
-  if (!isPlainObject(value)) return value;
+  if (!isPlainObject2(value)) return value;
   return clonePlainObject(value);
 }
 function clonePlainObject(value) {
@@ -16318,7 +17674,7 @@ function clonePlainObject(value) {
 }
 function cloneJsonValue(value) {
   if (Array.isArray(value)) return value.map(cloneJsonValue);
-  if (isPlainObject(value)) return clonePlainObject(value);
+  if (isPlainObject2(value)) return clonePlainObject(value);
   return value;
 }
 function withTrace(trace, fields) {
@@ -16332,7 +17688,7 @@ function withTrace(trace, fields) {
   if (fields.dialect !== void 0) outcome.dialect = fields.dialect;
   return outcome;
 }
-function isPlainObject(value) {
+function isPlainObject2(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
@@ -16356,6 +17712,8 @@ Usage:
   ${CLI_NAME} behavior --allow <tool> [options] -- <command> [args...]
   ${CLI_NAME} behavior --allow <tool> --http <url> [options]
   ${CLI_NAME} replay <catalog.json> <traces.json> [--json]
+  ${CLI_NAME} replay corpus/pairs/chrome-devtools-mcp@1.8.0.json examples/traces.jsonl
+  ${CLI_NAME} extract-traces <log> [options]
   ${CLI_NAME} ledger [--json]
   ${CLI_NAME} explain <RULE_ID>
 
@@ -16389,12 +17747,21 @@ Replay:
   replay <catalog> <traces>
                          Check recorded tools/call arguments against a catalog.
                          Never starts a server and never executes a tool.
+                         A missing examples/<name>.jsonl resolves to the bundled example.
   --json                 Print mcp-catalog-compat.replay.v1
+
+Extract traces:
+  extract-traces <log>   Extract tools/call requests from a JSONL, JSON, or mixed log
+                         into replay JSONL. Runs offline: never executes a tool and
+                         never touches the network. Prints to stdout by default.
+  --out <file>           Write the JSONL to a file. Refuses to overwrite a symlink
+  --strip-key <name>     Redact argument keys containing <name> (case-insensitive); repeatable
+  --no-dedupe            Keep repeated calls with the same tool and arguments
 
 Everything after the first -- is passed to the spawned server and is never parsed as a CLI flag.
 
 Exit codes:
-  0  compatible at the chosen fail-on level, snapshot succeeded, or every replayed call is ok
+  0  compatible at the chosen fail-on level, snapshot or extract-traces succeeded, or every replayed call is ok
   1  findings at or above the fail-on level, or a replayed call is broken or unvalidated
   2  usage or input error
 
@@ -16412,6 +17779,7 @@ var BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
   "--verbose",
   "--strict-hash",
   "--call",
+  "--no-dedupe",
   "--help",
   "-h"
 ]);
@@ -16426,9 +17794,10 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "--host",
   "--server-key",
   "--against",
-  "--policy"
+  "--policy",
+  "--strip-key"
 ]);
-var REPEATABLE_VALUE_FLAGS = /* @__PURE__ */ new Set(["--header", "--env", "--allow"]);
+var REPEATABLE_VALUE_FLAGS = /* @__PURE__ */ new Set(["--header", "--env", "--allow", "--strip-key"]);
 var COMMAND_FLAGS = {
   demo: /* @__PURE__ */ new Set(["--json", "--markdown", "--sarif", "--fail-on", "--ignore-descriptions", "--verbose", "--help", "-h"]),
   compare: /* @__PURE__ */ new Set([
@@ -16508,7 +17877,8 @@ var COMMAND_FLAGS = {
   ]),
   ledger: /* @__PURE__ */ new Set(["--json", "--verbose", "--help", "-h"]),
   explain: /* @__PURE__ */ new Set(["--json", "--verbose", "--help", "-h"]),
-  replay: /* @__PURE__ */ new Set(["--json", "--verbose", "--help", "-h"])
+  replay: /* @__PURE__ */ new Set(["--json", "--verbose", "--help", "-h"]),
+  "extract-traces": /* @__PURE__ */ new Set(["--out", "--strip-key", "--no-dedupe", "--verbose", "--help", "-h"])
 };
 var CI_ENV_VARS = ["CI", "GITHUB_ACTIONS", "TF_BUILD", "JENKINS_URL", "BUILDKITE", "GITLAB_CI", "CIRCLECI"];
 async function main(argv) {
@@ -16541,6 +17911,7 @@ ${HELP}`);
     if (command === "host") return runHost(parsed);
     if (command === "behavior") return await runBehavior(parsed);
     if (command === "replay") return runReplay(parsed);
+    if (command === "extract-traces") return runExtractTraces(parsed);
     if (command === "ledger") return runLedger(parsed);
     if (command === "explain") return runExplain(parsed);
     process.stderr.write(`Unknown command: ${command}
@@ -16602,6 +17973,22 @@ function resolveCatalogPath(path) {
     }
   }
   return path;
+}
+function resolveBundledPath(path) {
+  try {
+    lstatSync6(path);
+    return path;
+  } catch (error) {
+    if (error.code !== "ENOENT") return path;
+  }
+  const normalized = path.replaceAll("\\", "/");
+  const example = /(?:^|\/)examples\/([^/:\0]+\.jsonl)$/.exec(normalized);
+  if (!example?.[1]) return path;
+  try {
+    return bundledExample(example[1]);
+  } catch {
+    return path;
+  }
 }
 async function runDemo(parsed) {
   const options = readCompareOptions(parsed);
@@ -16899,12 +18286,57 @@ ${HELP}`);
     return 2;
   }
   const catalog = loadCatalogFile(resolveCatalogPath(parsed.positionals[0]));
-  const traces = loadTracesFile(parsed.positionals[1]);
+  const traces = loadTracesFile(resolveBundledPath(parsed.positionals[1]));
   const result = replayTraces(catalog.tools, traces);
   if (parsed.booleans.has("--json")) process.stdout.write(formatReplayJson(result));
   else process.stdout.write(`${formatReplayText(result)}
 `);
   return result.summary.broken > 0 || result.summary.unvalidated > 0 ? 1 : 0;
+}
+function runExtractTraces(parsed) {
+  if (parsed.positionals.length !== 1 || parsed.serverArgs !== void 0) {
+    process.stderr.write(`extract-traces needs exactly one log file.
+
+${HELP}`);
+    return 2;
+  }
+  const result = extractTracesFromFile(parsed.positionals[0], {
+    stripKeys: parsed.flags.get("--strip-key") ?? [],
+    dedupe: !parsed.booleans.has("--no-dedupe")
+  });
+  const body = formatTracesJsonl(result.traces);
+  const out = firstFlag(parsed, "--out");
+  if (out === void 0) {
+    process.stdout.write(body);
+    return 0;
+  }
+  writeTracesFile(out, body);
+  process.stderr.write(
+    `Wrote ${result.traces.length} traces to ${out} (${result.duplicatesRemoved} duplicates removed, ${result.skippedLines} of ${result.scannedLines} lines skipped)
+`
+  );
+  return 0;
+}
+function writeTracesFile(path, body) {
+  let existing = true;
+  try {
+    const stat = lstatSync6(path);
+    if (stat.isSymbolicLink()) throw new ExtractError(`Refusing to overwrite symlink ${path}.`);
+    if (!stat.isFile()) throw new ExtractError(`${path}: output path is not a regular file.`);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    existing = false;
+  }
+  const noFollow = typeof constants2.O_NOFOLLOW === "number" ? constants2.O_NOFOLLOW : 0;
+  const flags = constants2.O_WRONLY | noFollow | (existing ? 0 : constants2.O_CREAT | constants2.O_EXCL);
+  const fd = openSync2(path, flags, 438);
+  try {
+    if (!fstatSync2(fd).isFile()) throw new ExtractError(`${path}: output path is not a regular file.`);
+    ftruncateSync(fd, 0);
+    writeFileSync2(fd, body, "utf8");
+  } finally {
+    closeSync2(fd);
+  }
 }
 function runLedger(parsed) {
   const summary = getLedgerSummary();
@@ -17064,23 +18496,23 @@ function readLiveOptions(parsed) {
 `);
     return 2;
   }
-  const http = firstFlag(parsed, "--http");
+  const http2 = firstFlag(parsed, "--http");
   const command = commandFromServerArgs(parsed.serverArgs);
-  if (http && command) {
+  if (http2 && command) {
     process.stderr.write("Use either --http or a stdio command, not both.\n");
     return 2;
   }
-  if (!http && !command) {
+  if (!http2 && !command) {
     process.stderr.write("Provide --http <url> or a stdio command after --.\n\n");
     process.stderr.write(HELP);
     return 2;
   }
   const out = firstFlag(parsed, "--out");
-  if (http) {
+  if (http2) {
     const headers = readHeaders(parsed);
     if (typeof headers === "number") return headers;
     const live2 = {
-      target: { transport: "http", http: { url: http, headers } },
+      target: { transport: "http", http: { url: http2, headers } },
       timeoutMs
     };
     if (out) live2.out = out;
@@ -17333,7 +18765,7 @@ function writeFailure(error, verbose) {
 `);
     return 2;
   }
-  if (error instanceof LoadError || error instanceof GitRefError || error instanceof PolicyError || error instanceof HostCatalogError || error instanceof BehaviorError || error instanceof ReplayError) {
+  if (error instanceof LoadError || error instanceof GitRefError || error instanceof PolicyError || error instanceof HostCatalogError || error instanceof BehaviorError || error instanceof ReplayError || error instanceof ExtractError) {
     process.stderr.write(`${error.message}
 `);
     return 2;
@@ -17441,6 +18873,8 @@ var RULES = {
   MAX_CONTAINS_WIDENED: { severity: WIDEN, direction: "input / output", meaning: "maxContains increased." },
   PATTERN_ADDED: { severity: NARROW, direction: "input / output", meaning: "Candidate adds a pattern." },
   PATTERN_REMOVED: { severity: WIDEN, direction: "input / output", meaning: "Candidate removes the previous pattern." },
+  PATTERN_NARROWED: { severity: NARROW, direction: "input / output", meaning: "An NFA product automaton found a shortest string accepted by the baseline pattern and rejected by the candidate pattern. The breaking input witness is certified by Ajv. On output, the candidate pattern only produces strings the baseline accepted." },
+  PATTERN_WIDENED: { severity: "input: compatible; output: breaking", direction: "input / output", meaning: "An NFA product automaton found a shortest string accepted by the candidate pattern and rejected by the baseline pattern. The breaking output witness is certified by Ajv. On input, the candidate pattern accepts every string the baseline accepted." },
   PATTERN_CHANGED: { severity: "review", direction: "input / output", meaning: "pattern string changed. Regex-language containment is not proven." },
   MULTIPLE_OF_ADDED: { severity: NARROW, direction: "input / output", meaning: "Candidate adds multipleOf." },
   MULTIPLE_OF_REMOVED: { severity: WIDEN, direction: "input / output", meaning: "Candidate removes multipleOf." },
@@ -17508,5 +18942,6 @@ if (isCliEntry()) {
 export {
   isCliEntry,
   main,
+  resolveBundledPath,
   resolveCatalogPath
 };

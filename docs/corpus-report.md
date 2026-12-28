@@ -98,7 +98,7 @@ Hit counts walk every nested schema object in the unique inventory. A keyword wi
 | `exclusiveMinimum` | 11 | witnessed |
 | `maxLength` | 17 | witnessed |
 | `minLength` | 23 | witnessed |
-| `pattern` | 10 | review |
+| `pattern` | 10 | witnessed |
 | `format` | 4 | witnessed |
 | `maxItems` | 6 | witnessed |
 | `minItems` | 14 | witnessed |
@@ -141,8 +141,8 @@ Status is counted once per unique keyword that actually appears in the corpus, n
 | Status | Keywords used in corpus |
 | --- | --- |
 | proven | 3 |
-| witnessed | 19 |
-| review | 3 |
+| witnessed | 20 |
+| review | 2 |
 | annotation | 4 |
 | excluded | 0 |
 | unledgered | 0 |
