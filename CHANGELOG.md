@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- [Release scan](docs/release-scan.md) of popular MCP servers, with `scripts/release-scan.mjs` to reproduce it.
+
+### Fixed
+
+- A tighter output schema (a closed tuple, a forbidden optional property) is no longer reported as breaking.
+
 ## 0.8.0
 
 ### Added

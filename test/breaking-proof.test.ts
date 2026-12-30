@@ -133,3 +133,22 @@ describe("nesting does not turn a break into review", () => {
     expect(breaking(compare(inObject(inObject({ type: "string" })), inObject(inObject(false)), "output"))).not.toEqual([]);
   });
 });
+
+describe("narrowing an output to nothing below the root", () => {
+  const tuple = { type: "array", prefixItems: [{ type: "number" }, { type: "number" }] };
+  const wrapped = (child: Schema): Schema => ({ type: "object", properties: { c: child } });
+
+  it.each([
+    ["closing a tuple", wrapped(tuple), wrapped({ ...tuple, items: false })],
+    ["forbidding an optional property", wrapped({ type: "string" }), wrapped(false)],
+    ["forbidding array items", wrapped({ type: "array" }), wrapped({ type: "array", items: false })],
+  ])("is not breaking: %s", (_name, baseline, candidate) => {
+    expect(breaking(compare(baseline, candidate, "output"))).toEqual([]);
+  });
+
+  it("is still breaking when no output can satisfy the candidate", () => {
+    const forced = (child: Schema): Schema => ({ type: "object", properties: { c: child }, required: ["c"] });
+    expect(breaking(compare(forced({ type: "string" }), forced(false), "output"))).not.toEqual([]);
+    expect(breaking(compare({ type: "string" }, false, "output"))).not.toEqual([]);
+  });
+});

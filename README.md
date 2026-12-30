@@ -68,6 +68,8 @@ The full matrix is in [docs/compatibility.md](docs/compatibility.md).
 - **Chrome DevTools MCP `1.7.0` → `1.8.0`.** Page tools such as `click` started requiring `pageId`. [Write-up](docs/required-parameter-added.md).
 - **Playwright MCP `0.0.71` → `0.0.72`** and **GitHub's MCP server moving to `github-mcp-server`.** Tools renamed or removed. [Write-up](docs/mcp-tool-renamed.md).
 
+Across 162 upgrades of 28 popular servers, 9 servers removed a tool or narrowed what a tool accepts at least once: [release scan](docs/release-scan.md).
+
 More pinned catalogs and how they were measured: [docs/corpus-report.md](docs/corpus-report.md).
 
 ## One server at a time

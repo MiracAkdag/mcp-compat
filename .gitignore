@@ -5,3 +5,4 @@ coverage/
 *.log
 .DS_Store
 oss-ideas-comparison.html
+.release-scan/

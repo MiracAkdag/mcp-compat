@@ -14054,7 +14054,8 @@ function walkInner(baseline, candidate, path, ctx) {
   if (baseline === true && candidate === true) return;
   if (baseline === false && candidate === false) return;
   if (candidate === false && baseline !== false) {
-    push(ctx, "breaking", "SCHEMA_NOW_REJECTS_ALL", path, "The candidate schema rejects every value.");
+    const effect = ctx.direction === "input" ? "breaking" : outputNothingEffect(ctx, path);
+    push(ctx, effect, "SCHEMA_NOW_REJECTS_ALL", path, "The candidate schema rejects every value.");
     return;
   }
   if (baseline === false && candidate !== false) {
@@ -15425,6 +15426,27 @@ function annotateFindings(findings, start, ctx) {
       downgradeUnproven(finding, ctx);
     }
   }
+}
+function outputNothingEffect(ctx, path) {
+  const tokens = relativePath(path, ctx.rootPath).split("/").filter(Boolean);
+  let node = ctx.rawCandidate;
+  let forced = true;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (!isRecord8(node)) return "review";
+    if (token === "properties") {
+      const name = (tokens[++index] ?? "").replaceAll("~1", "/").replaceAll("~0", "~");
+      forced &&= Array.isArray(node.required) && node.required.includes(name);
+      node = isRecord8(node.properties) ? node.properties[name] : void 0;
+    } else if (token === "items" || token === "prefixItems") {
+      const position = /^\d+$/.test(tokens[index + 1] ?? "") ? Number(tokens[++index]) : void 0;
+      forced &&= typeof node.minItems === "number" && node.minItems > (position ?? 0);
+      node = position === void 0 ? node.items : node[token]?.[position];
+    } else {
+      return "review";
+    }
+  }
+  return forced ? "breaking" : "compatible";
 }
 function claimsRejectedValue(finding, ctx) {
   if (finding.code === "MCP_HEADER_CHANGED") return false;
