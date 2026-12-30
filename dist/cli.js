@@ -8580,7 +8580,7 @@ import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
 // src/mcp/protocol.ts
 var CLIENT_NAME = "mcp-catalog-compat";
-var CLIENT_VERSION = "0.7.0";
+var CLIENT_VERSION = "0.8.0";
 var MODERN_PROTOCOL_VERSION = "2026-07-28";
 var LEGACY_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [
@@ -9226,6 +9226,8 @@ function buildChildEnv(extra, source = process.env) {
   }
   return env;
 }
+var SECRET_FLAG_NAME = /^--?[a-z0-9_-]*(token|key|secret|password|passwd|auth|bearer|cookie)[a-z0-9_-]*$/i;
+var HEADER_FLAGS = /* @__PURE__ */ new Set(["--header", "-h"]);
 function redactArgv(args) {
   const redacted = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -9235,11 +9237,23 @@ function redactArgv(args) {
       redacted.push(`${arg.slice(0, prefix.length)}[redacted]`);
       continue;
     }
-    if (SECRET_ARGV_FLAGS.has(arg.toLowerCase())) {
+    const eq = arg.indexOf("=");
+    if (eq > 0 && SECRET_FLAG_NAME.test(arg.slice(0, eq))) {
+      redacted.push(`${arg.slice(0, eq + 1)}${hidden(arg.slice(eq + 1))}`);
+      continue;
+    }
+    if (HEADER_FLAGS.has(arg.toLowerCase()) && args[index + 1]?.includes(":")) {
+      const header = args[index + 1];
+      const colon = header.indexOf(":");
+      redacted.push(arg, `${header.slice(0, colon + 1)} ${hidden(header.slice(colon + 1).trim())}`);
+      index += 1;
+      continue;
+    }
+    if (SECRET_ARGV_FLAGS.has(arg.toLowerCase()) || SECRET_FLAG_NAME.test(arg)) {
       redacted.push(arg);
       const next = args[index + 1];
       if (next !== void 0 && !next.startsWith("-")) {
-        redacted.push("[redacted]");
+        redacted.push(hidden(next));
         index += 1;
       }
       continue;
@@ -9252,6 +9266,9 @@ function redactArgv(args) {
     redacted.push(redactArgValue(arg));
   }
   return redacted;
+}
+function hidden(value) {
+  return /^(Bearer |Basic |Token )?\$\{[^}]*\}$/.test(value) ? value : "[redacted]";
 }
 function redactEnvStyleArg(arg) {
   if (arg.includes("://")) return void 0;
@@ -9513,52 +9530,52 @@ var StdioTransport = class {
     }
   }
 };
-function waitForExit(child, timeoutMs) {
-  if (alreadyExited(child)) return Promise.resolve(true);
-  return Promise.race([onceExit(child).then(() => true), delay(timeoutMs).then(() => alreadyExited(child))]);
+function waitForExit(child2, timeoutMs) {
+  if (alreadyExited(child2)) return Promise.resolve(true);
+  return Promise.race([onceExit(child2).then(() => true), delay(timeoutMs).then(() => alreadyExited(child2))]);
 }
-function onceExit(child) {
-  if (alreadyExited(child)) return Promise.resolve();
-  return new Promise((resolve5) => child.once("exit", () => resolve5()));
+function onceExit(child2) {
+  if (alreadyExited(child2)) return Promise.resolve();
+  return new Promise((resolve5) => child2.once("exit", () => resolve5()));
 }
-function alreadyExited(child) {
-  return child.exitCode !== null || child.signalCode !== null;
+function alreadyExited(child2) {
+  return child2.exitCode !== null || child2.signalCode !== null;
 }
-function sendSignal(child, signal) {
-  if (alreadyExited(child) || child.pid === void 0) return;
+function sendSignal(child2, signal) {
+  if (alreadyExited(child2) || child2.pid === void 0) return;
   try {
     if (process.platform !== "win32") {
       try {
-        process.kill(-child.pid, signal);
+        process.kill(-child2.pid, signal);
         return;
       } catch {
       }
     }
-    child.kill(signal);
+    child2.kill(signal);
   } catch {
   }
 }
-function forceKill(child) {
-  if (alreadyExited(child) || child.pid === void 0) return;
+function forceKill(child2) {
+  if (alreadyExited(child2) || child2.pid === void 0) return;
   try {
     if (process.platform === "win32") {
-      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      const killer = spawn("taskkill", ["/PID", String(child2.pid), "/T", "/F"], {
         shell: false,
         stdio: "ignore",
         windowsHide: true
       });
       killer.on("error", () => {
         try {
-          child.kill();
+          child2.kill();
         } catch {
         }
       });
       return;
     }
-    sendSignal(child, "SIGKILL");
+    sendSignal(child2, "SIGKILL");
   } catch {
     try {
-      child.kill("SIGKILL");
+      child2.kill("SIGKILL");
     } catch {
     }
   }
@@ -10449,11 +10466,11 @@ function validateObject(schema, value, path) {
       });
     }
   }
-  for (const [name, child] of Object.entries(value)) {
+  for (const [name, child2] of Object.entries(value)) {
     const childSchema2 = properties[name];
     if (childSchema2 === void 0) continue;
     if (isSchema(childSchema2)) {
-      issues.push(...validate(childSchema2, child, `${path}/${escapePointer(name)}`));
+      issues.push(...validate(childSchema2, child2, `${path}/${escapePointer(name)}`));
     }
   }
   return issues;
@@ -10596,12 +10613,12 @@ async function runBehaviorCheck(options) {
   const dryRun = options.dryRun ?? true;
   const timeoutMs = options.timeoutMs ?? 15e3;
   const catalog = await captureCatalog(options.target, { timeoutMs });
-  const byName = new Map(catalog.tools.map((tool) => [tool.name, tool]));
+  const byName2 = new Map(catalog.tools.map((tool) => [tool.name, tool]));
   const findings = [];
   const tools = [];
   if (dryRun) {
     for (const name of allowlist) {
-      tools.push(dryRunTool(name, byName.get(name), findings));
+      tools.push(dryRunTool(name, byName2.get(name), findings));
     }
     return {
       dryRun: true,
@@ -10614,7 +10631,7 @@ async function runBehaviorCheck(options) {
   const session = await openCallSession(options.target, timeoutMs);
   try {
     for (const name of allowlist) {
-      const report = await liveTool(name, byName.get(name), session, timeoutMs, findings);
+      const report = await liveTool(name, byName2.get(name), session, timeoutMs, findings);
       tools.push(report);
       if (report.skipped === "process-crashed") break;
     }
@@ -11257,8 +11274,8 @@ function visitChildSchemas(schema, visit) {
   for (const key of ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]) {
     const group = schema[key];
     if (!isRecord5(group)) continue;
-    for (const child of Object.values(group)) {
-      if (isRecord5(child)) visit(child);
+    for (const child2 of Object.values(group)) {
+      if (isRecord5(child2)) visit(child2);
     }
   }
   for (const key of [
@@ -11273,25 +11290,25 @@ function visitChildSchemas(schema, visit) {
     "else",
     "additionalItems"
   ]) {
-    const child = schema[key];
-    if (isRecord5(child)) visit(child);
+    const child2 = schema[key];
+    if (isRecord5(child2)) visit(child2);
   }
   if (isRecord5(schema.items)) visit(schema.items);
   if (Array.isArray(schema.items)) {
-    for (const child of schema.items) {
-      if (isRecord5(child)) visit(child);
+    for (const child2 of schema.items) {
+      if (isRecord5(child2)) visit(child2);
     }
   }
   if (Array.isArray(schema.prefixItems)) {
-    for (const child of schema.prefixItems) {
-      if (isRecord5(child)) visit(child);
+    for (const child2 of schema.prefixItems) {
+      if (isRecord5(child2)) visit(child2);
     }
   }
   for (const key of ["anyOf", "oneOf", "allOf"]) {
     const branches = schema[key];
     if (!Array.isArray(branches)) continue;
-    for (const child of branches) {
-      if (isRecord5(child)) visit(child);
+    for (const child2 of branches) {
+      if (isRecord5(child2)) visit(child2);
     }
   }
 }
@@ -11317,6 +11334,1833 @@ function safeKey(schema) {
   }
 }
 function isRecord5(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+// src/compat/witness.ts
+var DEFAULT_SAMPLES = 48;
+var EXTRA_KEY = "__mcp_compat_extra__";
+var PATH_KEYWORDS = [
+  "properties",
+  "items",
+  "prefixItems",
+  "additionalProperties",
+  "unevaluatedProperties",
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "not",
+  "then",
+  "else",
+  "if",
+  "contains",
+  "patternProperties",
+  "dependentSchemas",
+  "dependentRequired"
+];
+function generateCounterexample(baseline, candidate, options = {}) {
+  const direction = options.direction ?? "input";
+  const dialect = options.dialect ?? detectDialect(baseline);
+  const maxSamples = options.maxSamples ?? DEFAULT_SAMPLES;
+  if (options.path) {
+    const tokens = pointerTokens(options.path);
+    if (tokens.length > 0) {
+      const nested = nestedCounterexample(baseline, candidate, tokens, direction, dialect, options.findingCode);
+      if (nested !== void 0) {
+        const lifted = liftWitness(baseline, candidate, options.path, nested, dialect, options.findingCode, direction);
+        if (distinguishes(baseline, candidate, lifted, direction, dialect, options.findingCode)) {
+          return lifted;
+        }
+        if (distinguishes(baseline, candidate, nested, direction, dialect, options.findingCode)) {
+          return nested;
+        }
+      }
+    }
+  }
+  const targeted = targetedCounterexample(baseline, candidate, direction, dialect, options.findingCode);
+  if (targeted !== void 0 && distinguishes(baseline, candidate, targeted, direction, dialect, options.findingCode)) {
+    return targeted;
+  }
+  const pool = direction === "input" ? generateCandidatesFromSchema(baseline, { maxSamples, rootSchema: baseline, dialect }) : generateCandidatesFromSchema(candidate, { maxSamples, rootSchema: candidate, dialect });
+  for (const sample of [...pool, ...UNIVERSAL_SAMPLES]) {
+    if (distinguishes(baseline, candidate, sample, direction, dialect, options.findingCode)) return sample;
+  }
+  if (direction === "output" && outputRejectedFinding(options.findingCode)) {
+    const oldPool = generateCandidatesFromSchema(baseline, { maxSamples, rootSchema: baseline, dialect });
+    for (const sample of oldPool) {
+      if (distinguishes(baseline, candidate, sample, direction, dialect, options.findingCode)) return sample;
+    }
+  }
+  const synthesized = direction === "input" ? generateMinimalValid(baseline, { dialect, rootSchema: baseline }) : generateMinimalValid(candidate, { dialect, rootSchema: candidate });
+  if (synthesized !== void 0 && distinguishes(baseline, candidate, synthesized, direction, dialect, options.findingCode)) {
+    return synthesized;
+  }
+  if (direction === "output" && !outputRejectedFinding(options.findingCode)) {
+    return findOutputViolatedWitness(baseline, candidate, dialect, maxSamples);
+  }
+  return targeted;
+}
+function generateCandidatesFromSchema(schema, options = {}) {
+  const maxSamples = options.maxSamples ?? DEFAULT_SAMPLES;
+  const root = options.rootSchema ?? schema;
+  const dialect = options.dialect ?? detectDialect(root);
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push2 = (value) => {
+    if (out.length >= maxSamples) return;
+    const key = stableKey(value);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(value);
+  };
+  const synthesized = synthesizeValid(schema, root, dialect, 0, /* @__PURE__ */ new Set());
+  if (synthesized !== void 0) push2(synthesized);
+  collectSamples(schema, root, dialect, 0, /* @__PURE__ */ new Set(), push2, maxSamples);
+  return out;
+}
+function generateMinimalValid(schema, options = {}) {
+  const dialect = options.dialect ?? detectDialect(options.rootSchema ?? schema);
+  const root = options.rootSchema ?? schema;
+  const synthesized = synthesizeValid(schema, root, dialect, 0, /* @__PURE__ */ new Set());
+  if (synthesized !== void 0 && isValidAgainstDoc(schema, synthesized, dialect, root) === true) return synthesized;
+  const samples = generateCandidatesFromSchema(schema, { ...options, dialect, maxSamples: options.maxSamples ?? 24 });
+  for (const sample of samples) {
+    if (isValidAgainstDoc(schema, sample, dialect, root) === true) return sample;
+  }
+  if (synthesized !== void 0 && isValidAgainstDoc(schema, synthesized, dialect, root) !== false) return synthesized;
+  return samples.find((sample) => isValidAgainstDoc(schema, sample, dialect, root) !== false);
+}
+function liftWitness(baseline, candidate, path, localWitness, dialect, findingCode, direction) {
+  const resolved = dialect ?? detectDialect(baseline);
+  const tokens = pointerTokens(path);
+  if (tokens.length === 0) return localWitness;
+  const output = direction === "output" || outputFindingCode(findingCode);
+  if (findingCode === "REQUIRED_ADDED" || findingCode === "OUTPUT_REQUIRED_REMOVED" || findingCode === "OUTPUT_REQUIRED_WEAKENED") {
+    const source = findingCode === "REQUIRED_ADDED" ? baseline : candidate;
+    const skeleton2 = generateMinimalValid(source, { dialect: resolved, rootSchema: source }) ?? {};
+    return omitAtPath(clone(skeleton2), tokens, source, resolved);
+  }
+  if (isRecord6(localWitness) && EXTRA_KEY in localWitness) return localWitness;
+  if (isRootInstance(baseline, candidate, localWitness, resolved, output)) return localWitness;
+  const primary = output ? candidate : baseline;
+  const skeleton = generateMinimalValid(primary, { dialect: resolved, rootSchema: primary }) ?? {};
+  const lifted = setAtPath(clone(skeleton), tokens, localWitness, primary, resolved, findingCode);
+  const cleaned = stripClosedExtras(lifted, primary);
+  if (output) {
+    if (isValidAgainst(candidate, cleaned, resolved) === true && isValidAgainst(baseline, cleaned, resolved) === false) {
+      return cleaned;
+    }
+    if (isValidAgainst(candidate, lifted, resolved) === true) return lifted;
+  } else {
+    if (isValidAgainst(baseline, cleaned, resolved) !== false) return cleaned;
+    if (isValidAgainst(baseline, lifted, resolved) !== false) return lifted;
+  }
+  const fallback = output ? baseline : candidate;
+  const fallbackSkeleton = generateMinimalValid(fallback, { dialect: resolved, rootSchema: fallback }) ?? skeleton;
+  const fromFallback = stripClosedExtras(
+    setAtPath(clone(fallbackSkeleton), tokens, localWitness, fallback, resolved, findingCode),
+    fallback
+  );
+  return fromFallback;
+}
+function extraPropertyWitness(baseline, candidate, dialect) {
+  const resolved = dialect ?? detectDialect(baseline);
+  const base = generateMinimalValid(baseline, { dialect: resolved, rootSchema: baseline });
+  const object = isRecord6(base) ? { ...base } : {};
+  const violating = extraValueDistinguishing(baseline, candidate, resolved);
+  object[EXTRA_KEY] = violating;
+  if (!("a" in object) && schemaHasProperty(baseline, "a")) object.a = "ok";
+  if (!("a" in object) && looksLikeNamedObject(baseline)) object.a = "ok";
+  return object;
+}
+function nestedCounterexample(baseline, candidate, tokens, direction, dialect, findingCode) {
+  const oldNested = schemaAtTokens(baseline, tokens, dialect);
+  const newNested = schemaAtTokens(candidate, tokens, dialect);
+  if (oldNested === void 0 && newNested === void 0) return void 0;
+  const left = oldNested ?? true;
+  const right = newNested ?? true;
+  const targeted = targetedCounterexample(
+    isRecord6(left) || typeof left === "boolean" ? left : true,
+    isRecord6(right) || typeof right === "boolean" ? right : true,
+    direction,
+    dialect,
+    findingCode
+  );
+  if (targeted !== void 0) return targeted;
+  const nestedOptions = { direction, dialect };
+  if (findingCode !== void 0) nestedOptions.findingCode = findingCode;
+  return generateCounterexample(left, right, nestedOptions);
+}
+function targetedCounterexample(baseline, candidate, direction, dialect, findingCode) {
+  if (baseline === true && candidate !== true) {
+    return canonicalForRejected(candidate, dialect);
+  }
+  if (!isRecord6(baseline) || !isRecord6(candidate)) {
+    if (candidate === false) return generateMinimalValid(baseline, { dialect, rootSchema: baseline });
+    return void 0;
+  }
+  if (findingCode === "REQUIRED_ADDED" || newlyRequired(baseline, candidate).length > 0) {
+    const missing = newlyRequired(baseline, candidate)[0];
+    const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
+    if (isRecord6(minimal) && missing) {
+      const next = { ...minimal };
+      delete next[missing];
+      return next;
+    }
+  }
+  if (findingCode === "OUTPUT_REQUIRED_REMOVED" || findingCode === "OUTPUT_REQUIRED_WEAKENED") {
+    const dropped = droppedRequired(baseline, candidate)[0];
+    const produced = generateMinimalValid(candidate, { dialect, rootSchema: candidate });
+    if (isRecord6(produced) && dropped) {
+      const next = { ...produced };
+      delete next[dropped];
+      if (distinguishes(baseline, candidate, next, "output", dialect, findingCode)) return next;
+      const repaired = repairOutputOmitted(candidate, next, dropped, dialect);
+      if (repaired !== void 0) return repaired;
+      return next;
+    }
+  }
+  if (direction === "output" && !outputRejectedFinding(findingCode)) {
+    const outputTargeted = outputTargetedCounterexample(baseline, candidate, dialect, findingCode);
+    if (outputTargeted !== void 0) return outputTargeted;
+  }
+  const droppedEnum = droppedEnumValue(baseline, candidate);
+  if (droppedEnum !== void 0) return droppedEnum;
+  const typeWitness = removedTypeValue(baseline, candidate);
+  if (typeWitness !== void 0) return typeWitness;
+  const boundWitness = numericBoundaryWitness(baseline, candidate, dialect);
+  if (boundWitness !== void 0) return boundWitness;
+  const lengthWitness = stringLengthWitness(baseline, candidate);
+  if (lengthWitness !== void 0) return lengthWitness;
+  const extra = additionalPropertiesWitness(baseline, candidate, dialect);
+  if (extra !== void 0 && direction === "input") return extra;
+  if (extra !== void 0 && direction === "output") return extra;
+  const patterned = patternPropertiesWitness(baseline, candidate, dialect);
+  if (patterned !== void 0) return patterned;
+  const names = propertyNamesWitness(baseline, candidate, dialect);
+  if (names !== void 0) return names;
+  const oneOfWitness = oneOfOverlapWitness(baseline, candidate, dialect);
+  if (oneOfWitness !== void 0) return oneOfWitness;
+  const unique = uniqueItemsWitness(baseline, candidate, dialect);
+  if (unique !== void 0) return unique;
+  const multiple = multipleOfWitness(baseline, candidate, dialect);
+  if (multiple !== void 0) return multiple;
+  const props = propertyCountWitness(baseline, candidate, dialect);
+  if (props !== void 0) return props;
+  const contains2 = containsWitness(baseline, candidate, dialect);
+  if (contains2 !== void 0) return contains2;
+  const conditional = conditionalWitness(baseline, candidate, dialect);
+  if (conditional !== void 0) return conditional;
+  const tuple = tupleWitness(baseline, candidate, dialect);
+  if (tuple !== void 0) return tuple;
+  return void 0;
+}
+function collectSamples(schema, root, dialect, depth, seenRefs, push2, maxSamples) {
+  if (depth > 12) return;
+  if (schema === true) {
+    for (const value of UNIVERSAL_SAMPLES) push2(value);
+    return;
+  }
+  if (schema === false) return;
+  if (!isRecord6(schema)) return;
+  if (typeof schema.$ref === "string") {
+    const resolved = resolveLocal(schema.$ref, root, seenRefs);
+    if (resolved !== void 0) {
+      const siblings = { ...schema };
+      delete siblings.$ref;
+      collectSamples(resolved, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+      if (Object.keys(siblings).some((key) => !ANNOTATION_KEYS.has(key))) {
+        collectSamples({ allOf: [resolved, siblings] }, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+      }
+      return;
+    }
+  }
+  if (typeof schema.$dynamicRef === "string") {
+  }
+  if ("const" in schema) {
+    push2(clone(schema.const));
+    return;
+  }
+  if (Array.isArray(schema.enum)) {
+    for (const value of schema.enum) push2(clone(value));
+    return;
+  }
+  if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
+    const merged = mergeAllOf(schema);
+    if (merged) collectSamples(merged, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+    for (const branch of schema.allOf) {
+      if (isSchema2(branch)) collectSamples(branch, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+    }
+  }
+  if (Array.isArray(schema.anyOf)) {
+    for (const branch of schema.anyOf) {
+      if (isSchema2(branch)) collectSamples(branch, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+    }
+  }
+  if (Array.isArray(schema.oneOf)) {
+    for (const branch of schema.oneOf) {
+      if (isSchema2(branch)) collectSamples(branch, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+    }
+  }
+  if (isSchema2(schema.if) || isSchema2(schema.then) || isSchema2(schema.else)) {
+    if (isSchema2(schema.then)) collectSamples(intersect(schema, schema.then), root, dialect, depth + 1, seenRefs, push2, maxSamples);
+    if (isSchema2(schema.else)) collectSamples(intersect(schema, schema.else), root, dialect, depth + 1, seenRefs, push2, maxSamples);
+    if (isSchema2(schema.if)) collectSamples(schema.if, root, dialect, depth + 1, seenRefs, push2, maxSamples);
+  }
+  const types = typeList(schema);
+  const wanted = types.length > 0 ? types : inferTypes(schema);
+  if (wanted.includes("object") || wanted.length === 0 || "not" in schema) {
+    for (const object of objectSamples(schema, root, dialect, depth, seenRefs, maxSamples)) push2(object);
+  }
+  if ((wanted.includes("array") || schemaAcceptsArrays(schema)) && (wanted.includes("array") || wanted.length === 0 || "items" in schema || "prefixItems" in schema)) {
+    for (const array of arraySamples(schema, root, dialect, depth, seenRefs)) push2(array);
+  }
+  if (wanted.includes("string") || wanted.length === 0) {
+    for (const value of stringSamples(schema)) push2(value);
+  }
+  if (wanted.includes("integer") || wanted.includes("number") || wanted.length === 0) {
+    for (const value of numberSamples(schema, dialect, wanted.includes("integer") && !wanted.includes("number"))) {
+      push2(value);
+    }
+  }
+  if (wanted.includes("boolean") || wanted.length === 0) {
+    push2(true);
+    push2(false);
+  }
+  if (wanted.includes("null")) push2(null);
+  if ("not" in schema && isSchema2(schema.not)) {
+    for (const value of [...UNIVERSAL_SAMPLES, "ok", 2, { id: "a" }, ["a"]]) {
+      if (isValidAgainst(schema.not, value, dialect) === false) push2(value);
+    }
+  }
+}
+function objectSamples(schema, root, dialect, depth, seenRefs, maxSamples) {
+  const properties = isRecord6(schema.properties) ? schema.properties : {};
+  const required = Array.isArray(schema.required) ? schema.required.filter((item) => typeof item === "string") : [];
+  const names = [.../* @__PURE__ */ new Set([...required, ...Object.keys(properties)])];
+  const synthesized = synthesizeObject(schema, root, dialect, depth, seenRefs);
+  const base = synthesized ? { ...synthesized } : {};
+  if (!synthesized) {
+    for (const name of required) {
+      const child2 = isSchema2(properties[name]) ? properties[name] : true;
+      base[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+    }
+    applyObjectDependencies(base, schema, root, dialect, depth, seenRefs);
+  }
+  const objects = [{ ...base }];
+  const optional = names.filter((name) => !required.includes(name));
+  for (const name of optional) {
+    const child2 = isSchema2(properties[name]) ? properties[name] : true;
+    for (const variant of childVariants(child2, root, dialect, depth + 1, seenRefs)) {
+      const next = { ...base, [name]: variant };
+      applyObjectDependencies(next, schema, root, dialect, depth, seenRefs);
+      objects.push(next);
+    }
+  }
+  if (optional.length > 1) {
+    const allOptional = { ...base };
+    for (const name of optional) {
+      const child2 = isSchema2(properties[name]) ? properties[name] : true;
+      allOptional[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+    }
+    applyObjectDependencies(allOptional, schema, root, dialect, depth, seenRefs);
+    objects.push(allOptional);
+  }
+  for (const name of names) {
+    const isolated = {};
+    for (const requiredName of required) {
+      if (requiredName === name) continue;
+      isolated[requiredName] = validChildValue(isSchema2(properties[requiredName]) ? properties[requiredName] : true, root, dialect, depth + 1, seenRefs);
+    }
+    isolated[name] = validChildValue(isSchema2(properties[name]) ? properties[name] : true, root, dialect, depth + 1, seenRefs);
+    applyObjectDependencies(isolated, schema, root, dialect, depth, seenRefs);
+    objects.push(isolated);
+  }
+  for (const name of required) {
+    const child2 = isSchema2(properties[name]) ? properties[name] : true;
+    for (const variant of childVariants(child2, root, dialect, depth + 1, seenRefs)) {
+      const next = { ...base, [name]: variant };
+      applyObjectDependencies(next, schema, root, dialect, depth, seenRefs);
+      objects.push(next);
+    }
+  }
+  for (const branch of [...Array.isArray(schema.oneOf) ? schema.oneOf : [], ...Array.isArray(schema.anyOf) ? schema.anyOf : []]) {
+    if (!isRecord6(branch)) continue;
+    const branchRequired = Array.isArray(branch.required) ? branch.required.filter((item) => typeof item === "string") : [];
+    if (branchRequired.length === 0) continue;
+    const next = { ...base };
+    for (const name of branchRequired) {
+      const child2 = isSchema2(properties[name]) ? properties[name] : true;
+      next[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+    }
+    applyObjectDependencies(next, schema, root, dialect, depth, seenRefs);
+    objects.push(next);
+  }
+  if (schema.additionalProperties !== false && schema.unevaluatedProperties !== false) {
+    objects.push({ ...base, [EXTRA_KEY]: extraValueRejectedBy(schema) === 1 ? "x" : 1 });
+    objects.push({ ...base, [EXTRA_KEY]: 1 });
+  }
+  for (const object of patternPropertySamples(schema, root, dialect, depth, seenRefs, base)) {
+    objects.push(object);
+  }
+  for (const object of propertyNameSamples(schema, root, dialect, depth, seenRefs, base)) {
+    objects.push(object);
+  }
+  if (typeof schema.minProperties === "number" && schema.minProperties > Object.keys(base).length) {
+    const filled = { ...base };
+    for (let i = Object.keys(filled).length; i < schema.minProperties; i += 1) {
+      filled[`p${i}`] = 1;
+    }
+    objects.push(filled);
+  }
+  return objects.slice(0, maxSamples);
+}
+function arraySamples(schema, root, dialect, depth, seenRefs) {
+  const view = tupleView(schema, dialect);
+  const arrays = [];
+  const minItems = typeof schema.minItems === "number" ? schema.minItems : 0;
+  const maxItems = typeof schema.maxItems === "number" ? schema.maxItems : Math.max(minItems, view.prefix.length, 2);
+  const unique = schema.uniqueItems === true;
+  const item = validChildValue(view.rest, root, dialect, depth + 1, seenRefs);
+  const alt = alternateChildValue(view.rest, root, dialect, depth + 1, seenRefs, item);
+  const synthesized = synthesizeArray(schema, root, dialect, depth, seenRefs);
+  if (synthesized) arrays.push(synthesized);
+  if (minItems === 0) arrays.push([]);
+  if (view.tuple) {
+    const tuple = [];
+    for (const slot of view.prefix) {
+      tuple.push(validChildValue(slot, root, dialect, depth + 1, seenRefs));
+    }
+    arrays.push(tuple);
+    arrays.push([...tuple, item]);
+  } else {
+    arrays.push([item]);
+    arrays.push(unique ? [item, alt] : [item, item]);
+    if (stableKey(alt) !== stableKey(item)) arrays.push([item, alt]);
+  }
+  if (minItems > 0) {
+    arrays.push(fillArray(minItems, view, root, dialect, depth, seenRefs, unique));
+  }
+  if (maxItems >= 0) {
+    arrays.push(fillArray(maxItems + 1, view, root, dialect, depth, seenRefs, false));
+  }
+  if (unique) {
+    arrays.push([item, item]);
+  }
+  if (isSchema2(schema.contains)) {
+    const containsValue = validChildValue(schema.contains, root, dialect, depth + 1, seenRefs);
+    arrays.push(minItems > 1 ? [...fillArray(minItems - 1, view, root, dialect, depth, seenRefs, unique), containsValue] : [containsValue]);
+    arrays.push([item]);
+  }
+  return arrays;
+}
+function fillArray(length, view, root, dialect, depth, seenRefs, unique) {
+  const filled = [];
+  for (let index = 0; index < length; index += 1) {
+    const slot = index < view.prefix.length ? view.prefix[index] ?? view.rest : view.rest;
+    let value = validChildValue(slot, root, dialect, depth + 1, seenRefs);
+    if (value === "" && isValidAgainst(slot, "a", dialect) === true) value = "a";
+    if (unique) {
+      let bump = 0;
+      while (filled.some((item) => stableKey(item) === stableKey(value)) && bump < 8) {
+        value = alternateChildValue(slot, root, dialect, depth + 1, seenRefs, value, bump + 1);
+        bump += 1;
+      }
+    }
+    filled.push(value);
+  }
+  return filled;
+}
+function stringSamples(schema) {
+  const min = typeof schema.minLength === "number" ? schema.minLength : 0;
+  const max = typeof schema.maxLength === "number" ? schema.maxLength : Math.max(min, 3);
+  const values = /* @__PURE__ */ new Set();
+  const preferred = synthesizeString(schema);
+  if (preferred !== void 0) values.add(preferred);
+  values.add("a".repeat(Math.max(min, 0)));
+  values.add("a".repeat(Math.max(min + 1, 1)));
+  values.add("a".repeat(Math.max(max, 0)));
+  values.add("a".repeat(Math.max(max + 1, 0)));
+  for (const extra of ["", "a", "ab", "abc", "ok", "markdown", "plain", "aaa"]) values.add(extra);
+  if (typeof schema.format === "string") {
+    values.add(formatExample(schema.format));
+    values.add("not-a-format");
+  }
+  if (typeof schema.pattern === "string") {
+    values.add("x");
+    values.add("abc");
+    const patterned = stringMatchingPattern(schema.pattern, min, max);
+    if (patterned !== void 0) values.add(patterned);
+  }
+  return [...values];
+}
+function numberSamples(schema, dialect, integersOnly) {
+  const values = new Set(integersOnly ? [0, 1, -1, 2, 5, 10, 50] : [0, 1, -1, 0.5, 1.5, 5, 10, 50]);
+  const synthesized = synthesizeNumber(schema, dialect, integersOnly);
+  if (synthesized !== void 0) values.add(synthesized);
+  const min = effectiveMinimum(schema, dialect);
+  const max = effectiveMaximum(schema, dialect);
+  if (min) {
+    values.add(min.value);
+    values.add(min.inclusive ? min.value : min.value + (integersOnly ? 1 : 0.5));
+    values.add(min.value - (integersOnly ? 1 : 0.5));
+    if (!min.inclusive) values.add(min.value + 1);
+  }
+  if (max) {
+    values.add(max.value);
+    values.add(max.inclusive ? max.value : max.value - (integersOnly ? 1 : 0.5));
+    values.add(max.value + (integersOnly ? 1 : 0.5));
+  }
+  if (min && max) {
+    values.add((min.value + max.value) / 2);
+  }
+  if (typeof schema.multipleOf === "number" && schema.multipleOf !== 0) {
+    values.add(schema.multipleOf);
+    values.add(schema.multipleOf * 2);
+    values.add(schema.multipleOf + 1);
+    values.add(0);
+  }
+  return [...values];
+}
+function synthesizeValid(schema, root, dialect, depth, seenRefs) {
+  if (depth > 12) return void 0;
+  if (schema === true) return "a";
+  if (schema === false) return void 0;
+  if (!isRecord6(schema)) return void 0;
+  if (typeof schema.$ref === "string") {
+    const resolved = resolveLocal(schema.$ref, root, seenRefs);
+    if (resolved !== void 0) return synthesizeValid(resolved, root, dialect, depth + 1, seenRefs);
+  }
+  if (typeof schema.$dynamicRef === "string") {
+  }
+  if ("const" in schema) return clone(schema.const);
+  if (Array.isArray(schema.enum) && schema.enum.length > 0) return clone(schema.enum[0]);
+  if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
+    const merged = mergeAllOf(schema);
+    if (merged) {
+      const value = synthesizeValid(merged, root, dialect, depth + 1, seenRefs);
+      if (value !== void 0 && isValidAgainstDoc(schema, value, dialect, root) === true) return value;
+    }
+  }
+  for (const key of ["oneOf", "anyOf"]) {
+    const branches = schema[key];
+    if (!Array.isArray(branches)) continue;
+    for (const branch of branches) {
+      if (!isSchema2(branch)) continue;
+      const value = synthesizeValid(intersect(schemaWithout(schema, key), branch), root, dialect, depth + 1, seenRefs);
+      if (value !== void 0 && isValidAgainstDoc(schema, value, dialect, root) === true) return value;
+    }
+  }
+  const types = typeList(schema);
+  const wanted = types.length > 0 ? types : inferTypes(schema);
+  if (wanted.includes("object") || wanted.length === 0 && looksLikeObjectSchema(schema)) {
+    const object = synthesizeObject(schema, root, dialect, depth, seenRefs);
+    if (object && isValidAgainstDoc(schema, object, dialect, root) !== false) return object;
+  }
+  if (wanted.includes("array") || schema.items !== void 0 || schema.prefixItems !== void 0 || schema.minItems !== void 0) {
+    const array = synthesizeArray(schema, root, dialect, depth, seenRefs);
+    if (array && isValidAgainstDoc(schema, array, dialect, root) !== false) return array;
+  }
+  if (wanted.includes("string") || schema.minLength !== void 0 || schema.pattern !== void 0 || schema.format !== void 0) {
+    const text = synthesizeString(schema);
+    if (text !== void 0 && isValidAgainstDoc(schema, text, dialect, root) !== false) return text;
+  }
+  if (wanted.includes("integer") || wanted.includes("number") || schema.minimum !== void 0 || schema.multipleOf !== void 0) {
+    const numeric = synthesizeNumber(schema, dialect, wanted.includes("integer") && !wanted.includes("number"));
+    if (numeric !== void 0 && isValidAgainstDoc(schema, numeric, dialect, root) !== false) return numeric;
+  }
+  if (wanted.includes("boolean")) return true;
+  if (wanted.includes("null")) return null;
+  if (isSchema2(schema.if) || isSchema2(schema.then) || isSchema2(schema.else)) {
+    const probe = looksLikeObjectSchema(schema) ? synthesizeObject(schema, root, dialect, depth, seenRefs) ?? {} : true;
+    const ifSchema = isSchema2(schema.if) ? schema.if : true;
+    const branch = isValidAgainstDoc(ifSchema, probe, dialect, root) === true ? schema.then : schema.else;
+    if (isSchema2(branch)) {
+      const value = synthesizeValid(intersect(schemaWithout(schema, "if"), branch), root, dialect, depth + 1, seenRefs);
+      if (value !== void 0) return value;
+    }
+  }
+  if ("not" in schema) {
+    for (const value of ["a", "ok", 1, 0, true, false, {}, { id: "a" }, [], ["a"], ...UNIVERSAL_SAMPLES]) {
+      if (isValidAgainstDoc(schema, value, dialect, root) === true) return value;
+    }
+  }
+  return void 0;
+}
+function synthesizeObject(schema, root, dialect, depth, seenRefs) {
+  const properties = isRecord6(schema.properties) ? schema.properties : {};
+  const required = stringList(schema.required);
+  const object = {};
+  for (const name of required) {
+    const child2 = isSchema2(properties[name]) ? properties[name] : true;
+    object[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+  }
+  applyObjectDependencies(object, schema, root, dialect, depth, seenRefs);
+  if (typeof schema.minProperties === "number") {
+    const optional = Object.keys(properties).filter((name) => !(name in object));
+    for (const name of optional) {
+      if (Object.keys(object).length >= schema.minProperties) break;
+      object[name] = validChildValue(isSchema2(properties[name]) ? properties[name] : true, root, dialect, depth + 1, seenRefs);
+    }
+    for (let i = Object.keys(object).length; i < schema.minProperties; i += 1) {
+      if (schema.additionalProperties === false || schema.unevaluatedProperties === false) break;
+      object[`p${i}`] = schema.additionalProperties && isRecord6(schema.additionalProperties) ? validChildValue(schema.additionalProperties, root, dialect, depth + 1, seenRefs) : 1;
+    }
+  }
+  applyConditionals(object, schema, root, dialect, depth, seenRefs);
+  return object;
+}
+function synthesizeArray(schema, root, dialect, depth, seenRefs) {
+  const view = tupleView(schema, dialect);
+  const minItems = typeof schema.minItems === "number" ? schema.minItems : 0;
+  const length = Math.max(minItems, view.tuple ? view.prefix.length : 0);
+  const unique = schema.uniqueItems === true;
+  const array = fillArray(length, view, root, dialect, depth, seenRefs, unique);
+  if (isSchema2(schema.contains)) {
+    const containsValue = validChildValue(schema.contains, root, dialect, depth + 1, seenRefs);
+    const minContains = typeof schema.minContains === "number" ? schema.minContains : 1;
+    let matched = array.filter((item) => isValidAgainstDoc(schema.contains, item, dialect, root) === true).length;
+    while (matched < minContains) {
+      array.push(containsValue);
+      matched += 1;
+    }
+  }
+  return array;
+}
+function synthesizeString(schema) {
+  const min = typeof schema.minLength === "number" ? schema.minLength : 0;
+  const max = typeof schema.maxLength === "number" ? schema.maxLength : void 0;
+  if (typeof schema.format === "string") {
+    const formatted = formatExample(schema.format);
+    if (formatted.length >= min && (max === void 0 || formatted.length <= max) && matchesPattern(schema, formatted)) {
+      return formatted;
+    }
+  }
+  if (typeof schema.pattern === "string") {
+    const patterned = stringMatchingPattern(schema.pattern, min, max ?? Math.max(min, 8));
+    if (patterned !== void 0) return patterned;
+  }
+  let value = "a".repeat(Math.max(min, 0));
+  if (max !== void 0 && value.length > max) value = value.slice(0, max);
+  if (value.length < min) value = "a".repeat(min);
+  return value;
+}
+function synthesizeNumber(schema, dialect, integersOnly) {
+  const min = effectiveMinimum(schema, dialect);
+  const max = effectiveMaximum(schema, dialect);
+  let value = 0;
+  if (min) value = min.inclusive ? min.value : min.value + (integersOnly ? 1 : 0.5);
+  if (max && (min ? value > max.value || !max.inclusive && value >= max.value : false)) {
+    value = max.inclusive ? max.value : max.value - (integersOnly ? 1 : 0.5);
+  }
+  if (!min && max && value > max.value) value = max.inclusive ? max.value : max.value - (integersOnly ? 1 : 0.5);
+  if (typeof schema.multipleOf === "number" && schema.multipleOf !== 0) {
+    const step = schema.multipleOf;
+    value = Math.ceil(value / step) * step;
+    if (integersOnly) value = Math.round(value);
+    if (min && (min.inclusive ? value < min.value : value <= min.value)) value += step;
+    if (max && (max.inclusive ? value > max.value : value >= max.value)) value -= step;
+  } else if (integersOnly) {
+    value = Math.ceil(value);
+    if (min && !min.inclusive && value <= min.value) value = Math.floor(min.value) + 1;
+  }
+  return value;
+}
+function applyObjectDependencies(object, schema, root, dialect, depth, seenRefs) {
+  const properties = isRecord6(schema.properties) ? schema.properties : {};
+  for (let pass = 0; pass < 6; pass += 1) {
+    let changed = false;
+    const dependentRequired = isRecord6(schema.dependentRequired) ? schema.dependentRequired : draft04DependentRequired(schema);
+    if (dependentRequired) {
+      for (const [trigger, names] of Object.entries(dependentRequired)) {
+        if (!(trigger in object)) continue;
+        for (const name of stringList(names)) {
+          if (name in object) continue;
+          object[name] = validChildValue(isSchema2(properties[name]) ? properties[name] : true, root, dialect, depth + 1, seenRefs);
+          changed = true;
+        }
+      }
+    }
+    if (isRecord6(schema.dependentSchemas)) {
+      for (const [trigger, dep] of Object.entries(schema.dependentSchemas)) {
+        if (!(trigger in object) || !isSchema2(dep)) continue;
+        const resolved = isRecord6(dep) && typeof dep.$ref === "string" ? resolveLocal(dep.$ref, root, new Set(seenRefs)) ?? dep : dep;
+        if (!isRecord6(resolved)) continue;
+        for (const name of stringList(resolved.required)) {
+          if (name in object) continue;
+          const child2 = isRecord6(resolved.properties) && isSchema2(resolved.properties[name]) ? resolved.properties[name] : isSchema2(properties[name]) ? properties[name] : true;
+          object[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+          changed = true;
+        }
+        if (isRecord6(resolved.properties)) {
+          for (const [name, child2] of Object.entries(resolved.properties)) {
+            if (!(name in object) || !isSchema2(child2)) continue;
+            if (isValidAgainstDoc(child2, object[name], dialect, root) === true) continue;
+            object[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+            changed = true;
+          }
+        }
+        if (isValidAgainstDoc(resolved, object, dialect, root) === false) {
+          const filled = synthesizeValid(resolved, root, dialect, depth + 1, new Set(seenRefs));
+          if (isRecord6(filled)) {
+            for (const [name, value] of Object.entries(filled)) {
+              if (!(name in object)) {
+                object[name] = value;
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+}
+function applyConditionals(object, schema, root, dialect, depth, seenRefs) {
+  if (!isSchema2(schema.if)) return;
+  const matched = isValidAgainstDoc(schema.if, object, dialect, root) === true;
+  const branch = matched ? schema.then : schema.else;
+  if (!isRecord6(branch)) return;
+  for (const name of stringList(branch.required)) {
+    if (name in object) continue;
+    const properties = isRecord6(schema.properties) ? schema.properties : {};
+    const child2 = isRecord6(branch.properties) && isSchema2(branch.properties[name]) ? branch.properties[name] : isSchema2(properties[name]) ? properties[name] : true;
+    object[name] = validChildValue(child2, root, dialect, depth + 1, seenRefs);
+  }
+}
+function validChildValue(schema, root, dialect, depth, seenRefs) {
+  const synthesized = synthesizeValid(schema, root, dialect, depth, new Set(seenRefs));
+  if (synthesized !== void 0 && isValidAgainstDoc(schema, synthesized, dialect, root) === true) return synthesized;
+  const samples = [];
+  collectSamples(schema, root, dialect, depth, new Set(seenRefs), (value) => samples.push(value), 8);
+  for (const sample of samples) {
+    if (isValidAgainstDoc(schema, sample, dialect, root) === true) return sample;
+  }
+  return synthesized ?? fallbackValue(schema);
+}
+function childVariants(schema, root, dialect, depth, seenRefs) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push2 = (value) => {
+    const key = stableKey(value);
+    if (seen.has(key)) return;
+    if (isValidAgainstDoc(schema, value, dialect, root) !== true) return;
+    seen.add(key);
+    out.push(value);
+  };
+  const synthesized = synthesizeValid(schema, root, dialect, depth, new Set(seenRefs));
+  if (synthesized !== void 0) push2(synthesized);
+  if (isRecord6(schema) && typeof schema.$ref === "string") {
+    const resolved = resolveLocal(schema.$ref, root, new Set(seenRefs));
+    if (resolved !== void 0) {
+      for (const value of childVariants(resolved, root, dialect, depth + 1, seenRefs)) push2(value);
+    }
+  }
+  if (isRecord6(schema) && Array.isArray(schema.enum)) {
+    for (const value of schema.enum) push2(clone(value));
+  }
+  if (isRecord6(schema) && "const" in schema) push2(clone(schema.const));
+  if (isRecord6(schema) && Array.isArray(schema.oneOf)) {
+    for (const branch of schema.oneOf) {
+      if (!isSchema2(branch)) continue;
+      const value = synthesizeValid(branch, root, dialect, depth + 1, new Set(seenRefs));
+      if (value !== void 0) push2(value);
+      for (const variant of childVariants(branch, root, dialect, depth + 1, seenRefs)) push2(variant);
+    }
+  }
+  if (isRecord6(schema) && Array.isArray(schema.anyOf)) {
+    for (const branch of schema.anyOf) {
+      if (!isSchema2(branch)) continue;
+      const value = synthesizeValid(branch, root, dialect, depth + 1, new Set(seenRefs));
+      if (value !== void 0) push2(value);
+      for (const variant of childVariants(branch, root, dialect, depth + 1, seenRefs)) push2(variant);
+    }
+  }
+  if (isRecord6(schema) && isRecord6(schema.properties)) {
+    const base = isRecord6(synthesized) ? synthesized : {};
+    for (const [name, child2] of Object.entries(schema.properties)) {
+      if (!isRecord6(child2) || !Array.isArray(child2.enum)) continue;
+      for (const value of child2.enum) push2({ ...base, [name]: clone(value) });
+    }
+  }
+  for (const value of ["a", "ok", 1, true, false, { id: "a" }, { id: "a", name: "b" }, ["a"]]) push2(value);
+  return out.slice(0, 16);
+}
+function alternateChildValue(schema, root, dialect, depth, seenRefs, current, salt = 1) {
+  const samples = [];
+  collectSamples(schema, root, dialect, depth, new Set(seenRefs), (value) => samples.push(value), 12);
+  for (const sample of samples) {
+    if (stableKey(sample) !== stableKey(current) && isValidAgainstDoc(schema, sample, dialect, root) === true) return sample;
+  }
+  if (typeof current === "string") return `${current}${"x".repeat(salt)}`;
+  if (typeof current === "number") return current + salt;
+  if (typeof current === "boolean") return !current;
+  if (Array.isArray(current)) return [...current, salt];
+  if (isRecord6(current)) return { ...current, [`alt${salt}`]: salt };
+  return salt;
+}
+function distinguishes(baseline, candidate, witness, direction, dialect, findingCode) {
+  const oldValid = isValidAgainst(baseline, witness, schemaDialect(baseline, dialect));
+  const newValid = isValidAgainst(candidate, witness, schemaDialect(candidate, dialect));
+  if (oldValid === void 0 || newValid === void 0) return false;
+  if (direction === "input") return oldValid && !newValid;
+  if (outputRejectedFinding(findingCode)) return oldValid && !newValid;
+  return newValid && !oldValid;
+}
+function schemaDialect(schema, fallback) {
+  if (isRecord6(schema) && schema.$schema !== void 0) return detectDialect(schema);
+  return fallback;
+}
+function outputRejectedFinding(findingCode) {
+  return findingCode === "OUTPUT_SCHEMA_REMOVED" || findingCode === "SCHEMA_NOW_ACCEPTS_VALUES";
+}
+function outputFindingCode(findingCode) {
+  return typeof findingCode === "string" && (findingCode.startsWith("OUTPUT_") || findingCode === "UNEVALUATED_PROPERTIES_OPENED");
+}
+function findOutputViolatedWitness(baseline, candidate, dialect, maxSamples = DEFAULT_SAMPLES) {
+  const resolved = dialect ?? detectDialect(candidate);
+  const pool = [
+    ...generateCandidatesFromSchema(candidate, { maxSamples, rootSchema: candidate, dialect: schemaDialect(candidate, resolved) }),
+    ...UNIVERSAL_SAMPLES,
+    null,
+    true,
+    false,
+    0,
+    1,
+    "",
+    "a",
+    {},
+    []
+  ];
+  const minimal = generateMinimalValid(candidate, { dialect: schemaDialect(candidate, resolved), rootSchema: candidate });
+  if (minimal !== void 0) pool.unshift(minimal);
+  for (const sample of pool) {
+    if (distinguishes(baseline, candidate, sample, "output", resolved)) return sample;
+  }
+  return void 0;
+}
+function outputTargetedCounterexample(baseline, candidate, dialect, findingCode) {
+  if (!isRecord6(baseline) || !isRecord6(candidate)) {
+    return findOutputViolatedWitness(baseline, candidate, dialect);
+  }
+  const addedEnum = addedEnumValue(baseline, candidate);
+  if (addedEnum !== void 0 && distinguishes(baseline, candidate, addedEnum, "output", dialect, findingCode)) {
+    return addedEnum;
+  }
+  const addedType = addedTypeValue(baseline, candidate);
+  if (addedType !== void 0 && distinguishes(baseline, candidate, addedType, "output", dialect, findingCode)) {
+    return addedType;
+  }
+  const boundWitness = numericBoundaryWitness(candidate, baseline, dialect);
+  if (boundWitness !== void 0 && distinguishes(baseline, candidate, boundWitness, "output", dialect, findingCode)) {
+    return boundWitness;
+  }
+  const lengthWitness = stringLengthWitness(candidate, baseline);
+  if (lengthWitness !== void 0 && distinguishes(baseline, candidate, lengthWitness, "output", dialect, findingCode)) {
+    return lengthWitness;
+  }
+  const extra = outputExtraPropertyWitness(baseline, candidate, dialect);
+  if (extra !== void 0) return extra;
+  const unique = uniqueItemsRemovedWitness(baseline, candidate, dialect);
+  if (unique !== void 0) return unique;
+  const multiple = multipleOfWitness(candidate, baseline, dialect);
+  if (multiple !== void 0 && distinguishes(baseline, candidate, multiple, "output", dialect, findingCode)) {
+    return multiple;
+  }
+  const oneOfWitness = outputOneOfWitness(baseline, candidate, dialect);
+  if (oneOfWitness !== void 0) return oneOfWitness;
+  if ("not" in baseline || "not" in candidate) {
+    const notWitness = findOutputViolatedWitness(baseline, candidate, dialect);
+    if (notWitness !== void 0) return notWitness;
+  }
+  return findOutputViolatedWitness(baseline, candidate, dialect);
+}
+function addedEnumValue(baseline, candidate) {
+  const oldValues = enumOrConst(baseline);
+  const newValues = enumOrConst(candidate);
+  if (!newValues) return void 0;
+  if (!oldValues) return newValues[0];
+  return newValues.find((value) => !oldValues.some((item) => stableKey(item) === stableKey(value)));
+}
+function addedTypeValue(baseline, candidate) {
+  const oldTypes = typeList(baseline);
+  const newTypes = typeList(candidate);
+  if (newTypes.length === 0) return void 0;
+  if (oldTypes.length === 0) return canonicalOfType(newTypes[0] ?? "string");
+  const added = newTypes.filter((type) => !typeCovered(oldTypes, type));
+  if (added.length === 0) return void 0;
+  return canonicalOfType(added[0] ?? "string");
+}
+function outputExtraPropertyWitness(baseline, candidate, dialect) {
+  if (!isRecord6(baseline) || !isRecord6(candidate)) return void 0;
+  const oldOpen = extraPropertySchema(baseline);
+  const newOpen = extraPropertySchema(candidate);
+  if (oldOpen !== false || newOpen === false) return void 0;
+  const witness = extraPropertyWitness(candidate, baseline, dialect);
+  if (distinguishes(baseline, candidate, witness, "output", dialect)) return witness;
+  return void 0;
+}
+function uniqueItemsRemovedWitness(baseline, candidate, dialect) {
+  if (baseline.uniqueItems !== true || candidate.uniqueItems === true) return void 0;
+  const swapped = uniqueItemsWitness({ ...candidate, uniqueItems: false }, { ...baseline, uniqueItems: true }, dialect);
+  if (swapped !== void 0 && distinguishes(baseline, candidate, swapped, "output", dialect)) return swapped;
+  const relaxed = { ...candidate };
+  delete relaxed.uniqueItems;
+  const view = tupleView(candidate, dialect);
+  const item = validChildValue(view.rest, candidate, dialect, 0, /* @__PURE__ */ new Set());
+  const duplicate = [item, item];
+  if (distinguishes(baseline, candidate, duplicate, "output", dialect)) return duplicate;
+  return void 0;
+}
+function outputOneOfWitness(baseline, candidate, dialect) {
+  const samples = [
+    ...generateCandidatesFromSchema(candidate, { dialect, rootSchema: candidate, maxSamples: 32 }),
+    ...UNIVERSAL_SAMPLES,
+    true,
+    false,
+    null,
+    0,
+    "a"
+  ];
+  for (const sample of samples) {
+    if (distinguishes(baseline, candidate, sample, "output", dialect)) return sample;
+  }
+  return void 0;
+}
+function repairOutputOmitted(schema, value, omittedName, dialect) {
+  if (!isRecord6(schema)) return void 0;
+  if (isValidAgainst(schema, value, dialect) === true) return value;
+  const next = { ...value };
+  const properties = isRecord6(schema.properties) ? schema.properties : {};
+  const minProperties = typeof schema.minProperties === "number" ? schema.minProperties : 0;
+  for (const [name, child2] of Object.entries(properties)) {
+    if (name === omittedName || name in next) continue;
+    next[name] = validChildValue(isSchema2(child2) ? child2 : true, schema, dialect, 0, /* @__PURE__ */ new Set());
+    if (Object.keys(next).length >= Math.max(minProperties, 1) && isValidAgainst(schema, next, dialect) === true) {
+      return next;
+    }
+  }
+  return isValidAgainst(schema, next, dialect) === true ? next : void 0;
+}
+function newlyRequired(baseline, candidate) {
+  const oldRequired = new Set(stringList(baseline.required));
+  return stringList(candidate.required).filter((name) => !oldRequired.has(name));
+}
+function droppedRequired(baseline, candidate) {
+  const newRequired = new Set(stringList(candidate.required));
+  return stringList(baseline.required).filter((name) => !newRequired.has(name));
+}
+function droppedEnumValue(baseline, candidate) {
+  const oldValues = enumOrConst(baseline);
+  const newValues = enumOrConst(candidate);
+  if (!oldValues || !newValues) return void 0;
+  return oldValues.find((value) => !newValues.some((item) => stableKey(item) === stableKey(value)));
+}
+function removedTypeValue(baseline, candidate) {
+  const oldTypes = typeList(baseline);
+  const newTypes = typeList(candidate);
+  if (oldTypes.length === 0 || newTypes.length === 0) return void 0;
+  const missing = oldTypes.filter((type) => !typeCovered(newTypes, type));
+  if (missing.length === 0) return void 0;
+  return canonicalOfType(missing[0] ?? "string");
+}
+function numericBoundaryWitness(baseline, candidate, dialect) {
+  const samples = numberSamples(
+    { ...baseline, ...candidate, minimum: void 0, maximum: void 0, exclusiveMinimum: void 0, exclusiveMaximum: void 0 },
+    dialect,
+    typeList(baseline).includes("integer") || typeList(candidate).includes("integer")
+  );
+  const oldMin = effectiveMinimum(baseline, dialect);
+  const newMin = effectiveMinimum(candidate, dialect);
+  const oldMax = effectiveMaximum(baseline, dialect);
+  const newMax = effectiveMaximum(candidate, dialect);
+  if (oldMin && newMin) {
+    const mid = midpointLower(oldMin, newMin);
+    if (mid !== void 0) samples.unshift(mid);
+  } else if (!oldMin && newMin) {
+    samples.unshift(newMin.inclusive ? newMin.value - 1 : newMin.value);
+  }
+  if (oldMax && newMax) {
+    const mid = midpointUpper(oldMax, newMax);
+    if (mid !== void 0) samples.unshift(mid);
+    const lo = Math.floor(Math.min(oldMax.value, newMax.value));
+    const hi = Math.ceil(Math.max(oldMax.value, newMax.value));
+    for (let value = lo; value <= hi; value += 1) samples.unshift(value);
+  }
+  for (const sample of samples) {
+    if (satisfiesNumber(sample, baseline, dialect) && !satisfiesNumber(sample, candidate, dialect)) return sample;
+  }
+  return void 0;
+}
+function stringLengthWitness(baseline, candidate) {
+  const oldMax = typeof baseline.maxLength === "number" ? baseline.maxLength : void 0;
+  const newMax = typeof candidate.maxLength === "number" ? candidate.maxLength : void 0;
+  const oldMin = typeof baseline.minLength === "number" ? baseline.minLength : 0;
+  if (newMax !== void 0 && (oldMax === void 0 || newMax < oldMax)) {
+    const length = newMax + 1;
+    if (length >= oldMin && (oldMax === void 0 || length <= oldMax)) return "a".repeat(Math.max(length, 1));
+  }
+  const newMin = typeof candidate.minLength === "number" ? candidate.minLength : void 0;
+  if (newMin !== void 0 && newMin > oldMin) {
+    const length = Math.max(newMin - 1, 1);
+    if (length >= 0 && (oldMax === void 0 || length <= oldMax) && length < newMin) return "a".repeat(length);
+    if (newMin - 1 >= 0 && (oldMax === void 0 || newMin - 1 <= oldMax)) return "a".repeat(newMin - 1);
+  }
+  return void 0;
+}
+function matchesRegex(pattern, value) {
+  try {
+    return new RegExp(pattern).test(value);
+  } catch {
+    return false;
+  }
+}
+function synthesizePatternKey(pattern, forbiddenPatterns = [], forbiddenNames = []) {
+  const forbidden = new Set(forbiddenNames);
+  const candidates = [
+    "a",
+    "ab",
+    "abc",
+    "abcd",
+    "a1",
+    "x",
+    "x-a",
+    "id",
+    "aa",
+    "b",
+    "key",
+    "n1",
+    "foo",
+    ...Array.from({ length: 8 }, (_, index) => "a".repeat(index + 1)),
+    ...Array.from({ length: 6 }, (_, index) => `x${index}`)
+  ];
+  for (const candidate of candidates) {
+    if (forbidden.has(candidate)) continue;
+    if (!matchesRegex(pattern, candidate)) continue;
+    if (forbiddenPatterns.some((other) => matchesRegex(other, candidate))) continue;
+    return candidate;
+  }
+  for (let length = 1; length <= 8; length += 1) {
+    const candidate = "a".repeat(length);
+    if (forbidden.has(candidate)) continue;
+    if (!matchesRegex(pattern, candidate)) continue;
+    if (forbiddenPatterns.some((other) => matchesRegex(other, candidate))) continue;
+    return candidate;
+  }
+  return void 0;
+}
+function patternKeysFor(schema) {
+  const patterns = isRecord6(schema.patternProperties) ? Object.keys(schema.patternProperties) : [];
+  const names = [
+    ...Object.keys(isRecord6(schema.properties) ? schema.properties : {}),
+    ...stringList(schema.required)
+  ];
+  const keys = [];
+  if (isRecord6(schema.propertyNames) && typeof schema.propertyNames.pattern === "string") {
+    for (const key of propertyNameCandidates(schema.propertyNames.pattern)) keys.push(key);
+  }
+  for (const pattern of patterns) {
+    const key = synthesizePatternKey(pattern, [], names);
+    if (key) keys.push(key);
+  }
+  return [...new Set(keys)];
+}
+function propertyNameCandidates(pattern) {
+  const seeds = ["a", "ab", "abc", "abcd", "a1", "x", "x-a", "b", "aa", "id"];
+  return seeds.filter((key) => matchesRegex(pattern, key));
+}
+function patternPropertySamples(schema, root, dialect, depth, seenRefs, base) {
+  if (!isRecord6(schema.patternProperties)) return [];
+  const objects = [];
+  const names = Object.keys(isRecord6(schema.properties) ? schema.properties : {});
+  for (const [pattern, child2] of Object.entries(schema.patternProperties)) {
+    const key = synthesizePatternKey(pattern, [], names);
+    if (!key) continue;
+    const value = validChildValue(isSchema2(child2) ? child2 : true, root, dialect, depth + 1, seenRefs);
+    objects.push({ ...base, [key]: value });
+  }
+  return objects;
+}
+function propertyNameSamples(schema, root, dialect, depth, seenRefs, base) {
+  const pattern = isRecord6(schema.propertyNames) && typeof schema.propertyNames.pattern === "string" ? schema.propertyNames.pattern : void 0;
+  const keys = pattern ? propertyNameCandidates(pattern) : patternKeysFor(schema);
+  const objects = [];
+  for (const key of keys) {
+    if (key in base) continue;
+    const value = schema.additionalProperties && isRecord6(schema.additionalProperties) ? validChildValue(schema.additionalProperties, root, dialect, depth + 1, seenRefs) : "a";
+    objects.push({ ...base, [key]: value });
+  }
+  return objects;
+}
+function patternPropertiesWitness(baseline, candidate, dialect) {
+  const oldPatterns = isRecord6(baseline.patternProperties) ? baseline.patternProperties : {};
+  const newPatterns = isRecord6(candidate.patternProperties) ? candidate.patternProperties : {};
+  const removed = Object.keys(oldPatterns).filter((pattern) => !(pattern in newPatterns));
+  if (removed.length === 0) return void 0;
+  const remaining = Object.keys(newPatterns);
+  const names = [
+    ...Object.keys(isRecord6(candidate.properties) ? candidate.properties : {}),
+    ...Object.keys(isRecord6(baseline.properties) ? baseline.properties : {})
+  ];
+  const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
+  const base = isRecord6(minimal) ? { ...minimal } : {};
+  for (const pattern of removed) {
+    const key = synthesizePatternKey(pattern, remaining, names);
+    if (!key) continue;
+    const child2 = isSchema2(oldPatterns[pattern]) ? oldPatterns[pattern] : true;
+    const witness = { ...base, [key]: validChildValue(child2, baseline, dialect, 0, /* @__PURE__ */ new Set()) };
+    if (isValidAgainst(baseline, witness, dialect) === true && isValidAgainst(candidate, witness, dialect) === false) {
+      return witness;
+    }
+  }
+  return void 0;
+}
+function propertyNamesWitness(baseline, candidate, dialect) {
+  const oldPattern = isRecord6(baseline.propertyNames) && typeof baseline.propertyNames.pattern === "string" ? baseline.propertyNames.pattern : void 0;
+  if (!oldPattern) return void 0;
+  const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
+  const base = isRecord6(minimal) ? { ...minimal } : {};
+  for (const key of propertyNameCandidates(oldPattern)) {
+    const witness = { ...base, [key]: "a" };
+    if (isValidAgainst(baseline, witness, dialect) === true && isValidAgainst(candidate, witness, dialect) === false) {
+      return witness;
+    }
+    const again = { ...base, [key]: 1 };
+    if (isValidAgainst(baseline, again, dialect) === true && isValidAgainst(candidate, again, dialect) === false) {
+      return again;
+    }
+  }
+  return void 0;
+}
+function additionalPropertiesWitness(baseline, candidate, dialect) {
+  const oldOpen = extraPropertySchema(baseline);
+  const newOpen = extraPropertySchema(candidate);
+  if (oldOpen === false) return void 0;
+  if (newOpen === true) return void 0;
+  return extraPropertyWitness(baseline, candidate, dialect);
+}
+function extraPropertySchema(schema) {
+  if (schema.additionalProperties === false || schema.unevaluatedProperties === false) return false;
+  if (isSchema2(schema.additionalProperties) && schema.additionalProperties !== true) return schema.additionalProperties;
+  if (isSchema2(schema.unevaluatedProperties) && schema.unevaluatedProperties !== true) return schema.unevaluatedProperties;
+  return true;
+}
+function oneOfOverlapWitness(baseline, candidate, dialect) {
+  if (!Array.isArray(baseline.oneOf) || !Array.isArray(candidate.oneOf)) return void 0;
+  const samples = [
+    ...generateCandidatesFromSchema(baseline, { dialect, rootSchema: baseline, maxSamples: 32 }),
+    "abc",
+    "ab",
+    "a",
+    "abcd"
+  ];
+  for (const sample of samples) {
+    const oldMatches = matchCount(baseline.oneOf, sample, dialect, baseline);
+    const newMatches = matchCount(candidate.oneOf, sample, dialect, candidate);
+    if (oldMatches === 1 && newMatches !== 1 && isValidAgainst(baseline, sample, dialect) === true) {
+      return sample;
+    }
+  }
+  return void 0;
+}
+function uniqueItemsWitness(baseline, candidate, dialect) {
+  if (candidate.uniqueItems !== true || baseline.uniqueItems === true) return void 0;
+  const relaxed = { ...baseline };
+  delete relaxed.uniqueItems;
+  const view = tupleView(baseline, dialect);
+  const maxItems = typeof baseline.maxItems === "number" ? baseline.maxItems : 4;
+  const minItems = typeof baseline.minItems === "number" ? baseline.minItems : 0;
+  const seeds = [];
+  const minimal = generateMinimalValid(relaxed, { dialect, rootSchema: relaxed });
+  if (Array.isArray(minimal)) seeds.push([...minimal]);
+  const prefix = view.prefix.map((slot) => validChildValue(slot, baseline, dialect, 0, /* @__PURE__ */ new Set()));
+  if (prefix.length > 0) seeds.push(prefix);
+  const restValue = validChildValue(view.rest, baseline, dialect, 0, /* @__PURE__ */ new Set());
+  const duplicate = [restValue, restValue];
+  while (duplicate.length < minItems && duplicate.length < maxItems) {
+    duplicate.push(restValue);
+  }
+  if (duplicate.length >= 2 && duplicate.length <= maxItems) seeds.unshift(duplicate);
+  seeds.push([restValue, restValue]);
+  const slotSchema = (index) => index < view.prefix.length ? view.prefix[index] ?? view.rest : view.rest;
+  for (const seed of seeds) {
+    const grown = [...seed];
+    while (grown.length < Math.max(2, typeof baseline.minItems === "number" ? baseline.minItems : 0) && grown.length < maxItems) {
+      grown.push(validChildValue(slotSchema(grown.length), baseline, dialect, 0, /* @__PURE__ */ new Set()));
+    }
+    const candidates = [grown];
+    const pool = [restValue, ...grown, true, 1, 0, "a", 3];
+    for (const value of pool) {
+      for (let target = 0; target < Math.max(grown.length, 1); target += 1) {
+        if (isValidAgainst(slotSchema(target), value, dialect) !== true) continue;
+        const replaced = grown.length === 0 ? [value] : [...grown];
+        if (grown.length > 0) replaced[Math.min(target, replaced.length - 1)] = value;
+        candidates.push(replaced);
+        if (replaced.length < maxItems && isValidAgainst(slotSchema(replaced.length), value, dialect) === true) {
+          candidates.push([...replaced, value]);
+        }
+      }
+      if (grown.length < maxItems && isValidAgainst(slotSchema(grown.length), value, dialect) === true) {
+        const appended = [...grown, value];
+        candidates.push(appended);
+        if (appended.length < maxItems && isValidAgainst(slotSchema(appended.length), value, dialect) === true) {
+          candidates.push([...appended, value]);
+        }
+      }
+    }
+    for (let source = 0; source < grown.length; source += 1) {
+      if (grown.length < maxItems) candidates.push([...grown, grown[source]]);
+      for (let target = 0; target < grown.length; target += 1) {
+        if (source === target) continue;
+        if (isValidAgainst(slotSchema(target), grown[source], dialect) !== true) continue;
+        const replaced = [...grown];
+        replaced[target] = grown[source];
+        candidates.push(replaced);
+        if (replaced.length < maxItems) candidates.push([...replaced, grown[source]]);
+      }
+    }
+    for (const witness of candidates) {
+      if (isValidAgainst(baseline, witness, dialect) === true && isValidAgainst(candidate, witness, dialect) === false) {
+        return witness;
+      }
+    }
+  }
+  return void 0;
+}
+function multipleOfWitness(baseline, candidate, dialect) {
+  if (typeof candidate.multipleOf !== "number") return void 0;
+  if (baseline.multipleOf === candidate.multipleOf) return void 0;
+  const samples = numberSamples(baseline, dialect, typeList(baseline).includes("integer") || typeList(candidate).includes("integer"));
+  for (const sample of samples) {
+    if (satisfiesNumber(sample, baseline, dialect) && !satisfiesNumber(sample, candidate, dialect)) return sample;
+  }
+  const fallback = candidate.multipleOf + 1;
+  if (satisfiesNumber(fallback, baseline, dialect) && !satisfiesNumber(fallback, candidate, dialect)) return fallback;
+  return void 0;
+}
+function propertyCountWitness(baseline, candidate, dialect) {
+  if (typeof candidate.minProperties === "number") {
+    const oldMin = typeof baseline.minProperties === "number" ? baseline.minProperties : 0;
+    if (candidate.minProperties > oldMin) {
+      const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
+      if (isRecord6(minimal) && Object.keys(minimal).length < candidate.minProperties) return minimal;
+      return {};
+    }
+  }
+  if (typeof candidate.maxProperties === "number") {
+    const oldMax = typeof baseline.maxProperties === "number" ? baseline.maxProperties : void 0;
+    if (oldMax === void 0 || candidate.maxProperties < oldMax) {
+      const witness = {};
+      for (let i = 0; i <= candidate.maxProperties; i += 1) witness[`k${i}`] = 1;
+      return witness;
+    }
+  }
+  return void 0;
+}
+function containsWitness(baseline, candidate, dialect) {
+  if (!isSchema2(candidate.contains)) return void 0;
+  if (stableKey(baseline.contains) === stableKey(candidate.contains) && baseline.minContains === candidate.minContains) {
+    return void 0;
+  }
+  const samples = generateCandidatesFromSchema(baseline, { dialect, rootSchema: baseline, maxSamples: 8 });
+  const arrays = samples.filter((sample) => Array.isArray(sample));
+  if (arrays[0]) return arrays[0];
+  return [validChildValue(isSchema2(baseline.items) ? baseline.items : true, baseline, dialect, 0, /* @__PURE__ */ new Set())];
+}
+function conditionalWitness(baseline, candidate, dialect) {
+  if (!("if" in baseline) && !("if" in candidate) && !("then" in candidate) && !("else" in candidate)) return void 0;
+  const samples = generateCandidatesFromSchema(baseline, { dialect, rootSchema: baseline, maxSamples: 24 });
+  for (const sample of samples) {
+    if (isValidAgainst(baseline, sample, dialect) === true && isValidAgainst(candidate, sample, dialect) === false) {
+      return sample;
+    }
+  }
+  return void 0;
+}
+function tupleWitness(baseline, candidate, dialect) {
+  const oldView = tupleView(baseline, dialect);
+  const newView = tupleView(candidate, dialect);
+  if (!oldView.tuple && !newView.tuple) return void 0;
+  const slot = oldView.prefix[0] ?? oldView.rest;
+  return [validChildValue(slot, baseline, dialect, 0, /* @__PURE__ */ new Set())];
+}
+function extraValueRejectedBy(schema) {
+  if (!isRecord6(schema)) return 1;
+  const extra = extraPropertySchema(schema);
+  if (extra === false) return 1;
+  if (isRecord6(extra) && extra.type === "string") return 1;
+  if (isRecord6(extra) && extra.type === "number") return "nope";
+  if (isRecord6(extra) && extra.type === "integer") return "nope";
+  return 1;
+}
+function extraValueDistinguishing(baseline, candidate, dialect) {
+  const oldExtra = isRecord6(baseline) ? extraPropertySchema(baseline) : true;
+  const newExtra = isRecord6(candidate) ? extraPropertySchema(candidate) : true;
+  const candidates = [];
+  if (oldExtra === true || oldExtra === void 0) {
+    candidates.push("x", 1, true, { a: "ok" });
+  } else if (oldExtra !== false) {
+    const synthesized = generateMinimalValid(oldExtra, { dialect, rootSchema: isRecord6(baseline) ? baseline : oldExtra });
+    if (synthesized !== void 0) candidates.push(synthesized);
+    candidates.push("x", "", 1, true);
+  } else {
+    candidates.push("x", 1);
+  }
+  for (const value of candidates) {
+    const oldOk = oldExtra === true || oldExtra === void 0 || isValidAgainst(oldExtra, value, dialect) === true;
+    const newOk = newExtra === true || newExtra === void 0 ? true : newExtra === false ? false : isValidAgainst(newExtra, value, dialect) === true;
+    if (oldOk && !newOk) return value;
+  }
+  return extraValueRejectedBy(candidate);
+}
+function canonicalForRejected(schema, dialect) {
+  if (schema === false) return {};
+  const samples = generateCandidatesFromSchema(true, { dialect, maxSamples: 8 });
+  for (const sample of samples) {
+    if (isValidAgainst(schema, sample, dialect) === false) return sample;
+  }
+  return 1;
+}
+function matchCount(branches, value, dialect, root) {
+  let count2 = 0;
+  for (const branch of branches) {
+    if (!isSchema2(branch)) continue;
+    const resolved = typeof branch.$ref === "string" && isRecord6(branch) ? resolveLocal(String(branch.$ref), root, /* @__PURE__ */ new Set()) ?? branch : branch;
+    if (isValidAgainst(resolved, value, dialect) === true) count2 += 1;
+  }
+  return count2;
+}
+function mergeAllOf(schema) {
+  if (!Array.isArray(schema.allOf)) return void 0;
+  const merged = { ...schema };
+  delete merged.allOf;
+  for (const branch of schema.allOf) {
+    if (branch === true) continue;
+    if (branch === false) return false;
+    if (!isRecord6(branch)) return void 0;
+    for (const [key, value] of Object.entries(branch)) {
+      if (ANNOTATION_KEYS.has(key)) {
+        merged[key] = value;
+        continue;
+      }
+      if (!(key in merged)) {
+        merged[key] = value;
+        continue;
+      }
+      if (stableKey(merged[key]) !== stableKey(value)) return void 0;
+    }
+  }
+  return merged;
+}
+function intersect(left, right) {
+  if (left === true) return right;
+  if (right === true) return left;
+  if (left === false || right === false) return false;
+  if (!isRecord6(left) || !isRecord6(right)) return { allOf: [left, right] };
+  return { allOf: [left, right] };
+}
+function schemaWithout(schema, key) {
+  const next = { ...schema };
+  delete next[key];
+  return next;
+}
+var MAX_REF_DEPTH = 3;
+function resolveLocal(ref, root, seen) {
+  if (!ref.startsWith("#")) return void 0;
+  let depth = 0;
+  while (seen.has(`${ref}\0${depth}`)) depth += 1;
+  if (depth >= MAX_REF_DEPTH) return void 0;
+  seen.add(`${ref}\0${depth}`);
+  if (ref === "#" || ref === "#/") return root;
+  if (ref.startsWith("#/")) {
+    const tokens = ref.slice(2).split("/").map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
+    let current = root;
+    for (const token of tokens) {
+      if (Array.isArray(current)) {
+        const index = Number(token);
+        if (!Number.isInteger(index) || index < 0 || index >= current.length) return void 0;
+        current = current[index];
+        continue;
+      }
+      if (!isRecord6(current) || !(token in current)) return void 0;
+      current = current[token];
+    }
+    return isSchema2(current) ? current : void 0;
+  }
+  return findAnchor(root, ref.slice(1));
+}
+function findAnchor(schema, anchor, seen = /* @__PURE__ */ new WeakSet()) {
+  if (!isRecord6(schema) || seen.has(schema)) return void 0;
+  seen.add(schema);
+  if (schema.$anchor === anchor || schema.$dynamicAnchor === anchor) return schema;
+  for (const key of ["$defs", "definitions", "properties", "patternProperties", "dependentSchemas"]) {
+    const group = schema[key];
+    if (!isRecord6(group)) continue;
+    for (const child2 of Object.values(group)) {
+      const found = isSchema2(child2) ? findAnchor(child2, anchor, seen) : void 0;
+      if (found) return found;
+    }
+  }
+  if (isSchema2(schema.items)) {
+    const found = findAnchor(schema.items, anchor, seen);
+    if (found) return found;
+  }
+  if (Array.isArray(schema.items)) {
+    for (const item of schema.items) {
+      const found = isSchema2(item) ? findAnchor(item, anchor, seen) : void 0;
+      if (found) return found;
+    }
+  }
+  if (Array.isArray(schema.prefixItems)) {
+    for (const item of schema.prefixItems) {
+      const found = isSchema2(item) ? findAnchor(item, anchor, seen) : void 0;
+      if (found) return found;
+    }
+  }
+  for (const key of ["additionalProperties", "unevaluatedProperties", "contains", "propertyNames", "not", "if", "then", "else"]) {
+    if (!isSchema2(schema[key])) continue;
+    const found = findAnchor(schema[key], anchor, seen);
+    if (found) return found;
+  }
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    if (!Array.isArray(schema[key])) continue;
+    for (const branch of schema[key]) {
+      const found = isSchema2(branch) ? findAnchor(branch, anchor, seen) : void 0;
+      if (found) return found;
+    }
+  }
+  return void 0;
+}
+function pointerTokens(path) {
+  const parts = path.split("/").filter((part) => part.length > 0).map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const start = parts.findIndex((part) => PATH_KEYWORDS.includes(part));
+  if (start < 0) return [];
+  return parts.slice(start);
+}
+function schemaAtTokens(schema, tokens, dialect) {
+  let current = schema;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === void 0) return void 0;
+    if (current === true) return true;
+    if (!isRecord6(current) && !Array.isArray(current)) return void 0;
+    if (token === "properties" || token === "patternProperties" || token === "dependentSchemas" || token === "$defs" || token === "definitions") {
+      const name = tokens[index + 1];
+      if (name === void 0 || !isRecord6(current) || !isRecord6(current[token])) return void 0;
+      current = current[token][name];
+      index += 1;
+      continue;
+    }
+    if (token === "items") {
+      if (!isRecord6(current)) return void 0;
+      if (Array.isArray(current.items)) {
+        const maybeIndex = tokens[index + 1];
+        if (maybeIndex !== void 0 && /^\d+$/.test(maybeIndex)) {
+          current = current.items[Number(maybeIndex)];
+          index += 1;
+          continue;
+        }
+      }
+      current = isRecord6(current) ? current.items ?? true : true;
+      continue;
+    }
+    if (token === "prefixItems") {
+      const maybeIndex = tokens[index + 1];
+      if (!isRecord6(current) || !Array.isArray(current.prefixItems) || maybeIndex === void 0) return void 0;
+      current = current.prefixItems[Number(maybeIndex)];
+      index += 1;
+      continue;
+    }
+    if (token === "anyOf" || token === "oneOf" || token === "allOf") {
+      const maybeIndex = tokens[index + 1];
+      if (!isRecord6(current) || !Array.isArray(current[token]) || maybeIndex === void 0) return void 0;
+      current = current[token][Number(maybeIndex)];
+      index += 1;
+      continue;
+    }
+    if (!isRecord6(current) || !(token in current)) {
+      if (token === "additionalProperties" || token === "unevaluatedProperties" || token === "contains") return true;
+      return void 0;
+    }
+    current = current[token];
+  }
+  return isSchema2(current) ? current : void 0;
+}
+function setAtPath(rootValue, tokens, localWitness, schema, dialect, findingCode) {
+  if (tokens.length === 0) return localWitness;
+  const [head, ...rest] = tokens;
+  if (head === void 0) return localWitness;
+  if (head === "properties" && rest[0]) {
+    const object = isRecord6(rootValue) ? { ...rootValue } : {};
+    const childTokens = rest.slice(1);
+    if (findingCode === "REQUIRED_ADDED" && childTokens.length === 0) {
+      delete object[rest[0]];
+      return object;
+    }
+    const child2 = object[rest[0]] ?? generateMinimalValid(childSchema(schema, "properties", rest[0]), { dialect, rootSchema: schema });
+    object[rest[0]] = setAtPath(child2, childTokens, localWitness, childSchema(schema, "properties", rest[0]), dialect, findingCode);
+    return object;
+  }
+  if (head === "items" || head === "prefixItems") {
+    const view = isRecord6(schema) ? tupleView(schema, dialect) : { prefix: [], rest: true, tuple: false };
+    const array = Array.isArray(rootValue) ? [...rootValue] : [];
+    const indexed = rest[0] !== void 0 && /^\d+$/.test(rest[0]);
+    const index = indexed ? Number(rest[0]) : head === "items" ? view.prefix.length : 0;
+    while (array.length <= index) {
+      const slot = array.length < view.prefix.length ? view.prefix[array.length] ?? view.rest : view.rest;
+      array.push(generateMinimalValid(slot, { dialect, rootSchema: schema }) ?? validChildValue(slot, schema, dialect, 0, /* @__PURE__ */ new Set()));
+    }
+    array[index] = setAtPath(array[index], indexed ? rest.slice(1) : rest, localWitness, childSchema(schema, head, indexed ? rest[0] : void 0), dialect, findingCode);
+    return array;
+  }
+  if (head === "additionalProperties" || head === "unevaluatedProperties") {
+    const object = isRecord6(rootValue) ? { ...rootValue } : {};
+    object[EXTRA_KEY] = localWitness;
+    return object;
+  }
+  if (head === "anyOf" || head === "oneOf" || head === "allOf" || head === "not" || head === "then" || head === "else" || head === "if") {
+    const nextSchema = rest[0] !== void 0 && /^\d+$/.test(rest[0]) ? schemaAtTokens(schema, [head, rest[0]], dialect) ?? schema : schema;
+    return setAtPath(rootValue, rest[0] !== void 0 && /^\d+$/.test(rest[0]) ? rest.slice(1) : rest, localWitness, nextSchema, dialect, findingCode);
+  }
+  if (head === "dependentSchemas" && rest[0]) {
+    return setAtPath(rootValue, rest.slice(1), localWitness, schema, dialect, findingCode);
+  }
+  if (head === "contains") {
+    const array = Array.isArray(rootValue) ? [...rootValue] : [];
+    if (array.length === 0) array.push(localWitness);
+    else array[0] = setAtPath(array[0], rest, localWitness, childSchema(schema, "contains", void 0), dialect, findingCode);
+    return array;
+  }
+  return localWitness;
+}
+function omitAtPath(rootValue, tokens, schema, dialect) {
+  if (tokens.length === 0) return rootValue;
+  const [head, ...rest] = tokens;
+  if (head === "properties" && rest[0]) {
+    const object = isRecord6(rootValue) ? { ...rootValue } : {};
+    if (rest.length === 1) {
+      delete object[rest[0]];
+      return object;
+    }
+    object[rest[0]] = omitAtPath(object[rest[0]], rest.slice(1), childSchema(schema, "properties", rest[0]), dialect);
+    return object;
+  }
+  if (head === "items" || head === "prefixItems") {
+    const array = Array.isArray(rootValue) ? [...rootValue] : [];
+    const indexed = rest[0] !== void 0 && /^\d+$/.test(rest[0]);
+    const index = indexed ? Number(rest[0]) : 0;
+    if (array[index] !== void 0) {
+      array[index] = omitAtPath(array[index], indexed ? rest.slice(1) : rest, childSchema(schema, head, indexed ? rest[0] : void 0), dialect);
+    }
+    return array;
+  }
+  if (head === "anyOf" || head === "oneOf" || head === "allOf" || head === "not" || head === "then" || head === "else") {
+    return omitAtPath(rootValue, rest[0] !== void 0 && /^\d+$/.test(rest[0]) ? rest.slice(1) : rest, schema, dialect);
+  }
+  if (head === "required" && rest[0] && isRecord6(rootValue)) {
+    const object = { ...rootValue };
+    delete object[rest[0]];
+    return object;
+  }
+  return rootValue;
+}
+function childSchema(schema, key, name) {
+  if (!isRecord6(schema)) return true;
+  if (key === "properties" && name && isRecord6(schema.properties) && isSchema2(schema.properties[name])) {
+    return schema.properties[name];
+  }
+  if ((key === "items" || key === "prefixItems") && Array.isArray(schema[key]) && name && /^\d+$/.test(name)) {
+    const slot = schema[key][Number(name)];
+    return isSchema2(slot) ? slot : true;
+  }
+  if (key === "items" && isSchema2(schema.items)) return schema.items;
+  if (key === "contains" && isSchema2(schema.contains)) return schema.contains;
+  return true;
+}
+function isRootInstance(baseline, candidate, value, dialect, output = false) {
+  const oldValid = isValidAgainst(baseline, value, schemaDialect(baseline, dialect));
+  const newValid = isValidAgainst(candidate, value, schemaDialect(candidate, dialect));
+  if (output) return newValid === true && oldValid === false;
+  if (oldValid === true || newValid === true) return true;
+  return false;
+}
+function stripClosedExtras(value, schema) {
+  if (!isRecord6(schema) || !isRecord6(value)) return value;
+  if (schema.additionalProperties !== false && schema.unevaluatedProperties !== false) return value;
+  const allowed = /* @__PURE__ */ new Set([
+    ...Object.keys(isRecord6(schema.properties) ? schema.properties : {}),
+    ...stringList(schema.required)
+  ]);
+  const patterns = isRecord6(schema.patternProperties) ? Object.keys(schema.patternProperties) : [];
+  const next = {};
+  for (const [key, child2] of Object.entries(value)) {
+    if (allowed.has(key) || key === EXTRA_KEY || patterns.some((pattern) => matchesRegex(pattern, key))) {
+      next[key] = child2;
+    }
+  }
+  return next;
+}
+function satisfiesNumber(value, schema, dialect) {
+  const types = typeList(schema);
+  if (types.includes("integer") && !types.includes("number") && !Number.isInteger(value)) return false;
+  const min = effectiveMinimum(schema, dialect);
+  const max = effectiveMaximum(schema, dialect);
+  if (min) {
+    if (min.inclusive ? value < min.value : value <= min.value) return false;
+  }
+  if (max) {
+    if (max.inclusive ? value > max.value : value >= max.value) return false;
+  }
+  if (typeof schema.multipleOf === "number" && schema.multipleOf !== 0) {
+    const ratio = value / schema.multipleOf;
+    if (Math.abs(ratio - Math.round(ratio)) > 1e-10) return false;
+  }
+  return true;
+}
+function midpointLower(oldBound, newBound) {
+  if (newBound.value > oldBound.value) return (oldBound.value + newBound.value) / 2;
+  if (newBound.value === oldBound.value && !newBound.inclusive && oldBound.inclusive) return oldBound.value;
+  return void 0;
+}
+function midpointUpper(oldBound, newBound) {
+  if (newBound.value < oldBound.value) return (oldBound.value + newBound.value) / 2;
+  if (newBound.value === oldBound.value && !newBound.inclusive && oldBound.inclusive) return oldBound.value;
+  return void 0;
+}
+function enumOrConst(schema) {
+  if ("const" in schema) return [schema.const];
+  if (Array.isArray(schema.enum)) return schema.enum;
+  return void 0;
+}
+function typeList(schema) {
+  if (typeof schema.type === "string") return [schema.type];
+  if (Array.isArray(schema.type)) return schema.type.filter((item) => typeof item === "string");
+  return [];
+}
+function inferTypes(schema) {
+  const types = [];
+  if (schema.properties || schema.required || schema.additionalProperties !== void 0 || schema.minProperties !== void 0 || schema.dependentRequired || schema.dependentSchemas) {
+    types.push("object");
+  }
+  if (schema.items || schema.prefixItems || schema.minItems !== void 0 || schema.contains) types.push("array");
+  if (schema.minLength !== void 0 || schema.maxLength !== void 0 || schema.pattern || schema.format) types.push("string");
+  if (schema.minimum !== void 0 || schema.maximum !== void 0 || schema.exclusiveMinimum !== void 0 || schema.multipleOf !== void 0) {
+    types.push("number");
+  }
+  return types;
+}
+function typeCovered(types, type) {
+  if (types.includes(type)) return true;
+  return type === "integer" && types.includes("number");
+}
+function canonicalOfType(type) {
+  switch (type) {
+    case "string":
+      return "x";
+    case "number":
+      return 0.5;
+    case "integer":
+      return 1;
+    case "boolean":
+      return true;
+    case "null":
+      return null;
+    case "array":
+      return [];
+    case "object":
+      return {};
+    default:
+      return "x";
+  }
+}
+function fallbackValue(schema) {
+  if (schema === true || schema === false) return null;
+  if (!isRecord6(schema)) return null;
+  if ("const" in schema) return clone(schema.const);
+  if (Array.isArray(schema.enum) && schema.enum[0] !== void 0) return clone(schema.enum[0]);
+  const types = typeList(schema);
+  const inferred = types[0] ?? inferTypes(schema)[0] ?? "string";
+  if (inferred === "string") return synthesizeString(schema) ?? "a";
+  if (inferred === "array") return [];
+  if (inferred === "object") return {};
+  if (inferred === "integer") return 1;
+  if (inferred === "number") return 0;
+  return canonicalOfType(inferred);
+}
+function formatExample(format) {
+  switch (format) {
+    case "email":
+    case "idn-email":
+      return "user@example.com";
+    case "uri":
+    case "uri-reference":
+      return "https://example.com";
+    case "uuid":
+      return "123e4567-e89b-12d3-a456-426614174000";
+    case "date-time":
+      return "2020-01-01T00:00:00Z";
+    case "date":
+      return "2020-01-01";
+    case "ipv4":
+      return "127.0.0.1";
+    case "hostname":
+      return "example.com";
+    default:
+      return "formatted";
+  }
+}
+function matchesPattern(schema, value) {
+  if (typeof schema.pattern !== "string") return true;
+  try {
+    return new RegExp(schema.pattern).test(value);
+  } catch {
+    return true;
+  }
+}
+function stringMatchingPattern(pattern, min, max) {
+  const candidates = ["", "a", "aa", "aaa", "abc", "id", "red", "ok", "0", "A", "markdown", "plain", "a".repeat(Math.max(min, 1))];
+  try {
+    const regex = new RegExp(pattern);
+    for (const candidate of candidates) {
+      if (candidate.length >= min && candidate.length <= Math.max(max, min) && regex.test(candidate)) return candidate;
+    }
+    for (let length = min; length <= Math.max(max, min); length += 1) {
+      const value = "a".repeat(length);
+      if (regex.test(value)) return value;
+    }
+  } catch {
+    return void 0;
+  }
+  return void 0;
+}
+function schemaHasProperty(schema, name) {
+  return isRecord6(schema) && isRecord6(schema.properties) && name in schema.properties;
+}
+function looksLikeNamedObject(schema) {
+  return isRecord6(schema) && (schema.type === "object" || isRecord6(schema.properties));
+}
+function looksLikeObjectSchema(schema) {
+  return schema.type === "object" || isRecord6(schema.properties) || Array.isArray(schema.required) || schema.additionalProperties !== void 0 || schema.dependentSchemas !== void 0 || schema.dependentRequired !== void 0;
+}
+function draft04DependentRequired(schema) {
+  if (!isRecord6(schema.dependencies)) return void 0;
+  const mapped = {};
+  for (const [key, value] of Object.entries(schema.dependencies)) {
+    if (Array.isArray(value)) mapped[key] = value;
+  }
+  return Object.keys(mapped).length > 0 ? mapped : void 0;
+}
+function stringList(value) {
+  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+}
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+function stableKey(value) {
+  return JSON.stringify(sortKeys(value));
+}
+function withDocumentContext(schema, root) {
+  if (schema === root || !isRecord6(root)) return schema;
+  const wrapped = isRecord6(schema) ? { ...schema } : { allOf: [schema] };
+  if (root.$defs !== void 0 && wrapped.$defs === void 0) wrapped.$defs = root.$defs;
+  if (root.definitions !== void 0 && wrapped.definitions === void 0) wrapped.definitions = root.definitions;
+  if (root.$schema !== void 0 && wrapped.$schema === void 0) wrapped.$schema = root.$schema;
+  if (root.$id !== void 0 && wrapped.$id === void 0) wrapped.$id = root.$id;
+  return wrapped;
+}
+function isValidAgainstDoc(schema, value, dialect, root) {
+  if (root !== void 0 && root !== schema) {
+    const wrapped = isValidAgainst(withDocumentContext(schema, root), value, dialect);
+    if (wrapped !== void 0) return wrapped;
+  }
+  return isValidAgainst(schema, value, dialect);
+}
+function isRecord6(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function isSchema2(value) {
+  return typeof value === "boolean" || isRecord6(value);
+}
+var ANNOTATION_KEYS = /* @__PURE__ */ new Set([
+  "title",
+  "description",
+  "examples",
+  "default",
+  "$comment",
+  "$schema",
+  "$id",
+  "deprecated",
+  "readOnly",
+  "writeOnly"
+]);
+var UNIVERSAL_SAMPLES = [null, true, false, 0, 1, 0.5, "", "a", "abc", [], [1], {}, { a: "ok" }];
+
+// src/compat/locate.ts
+function nodesAlong(baseline, candidate, path) {
+  const tokens = path.split("/").filter(Boolean).map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
+  const nodes = [];
+  let current = { baseline, candidate, steps: [] };
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    const next = tokens[index + 1];
+    let step;
+    if (token === "properties" && next !== void 0) {
+      step = { kind: "property", name: next };
+      index += 1;
+    } else if ((token === "prefixItems" || token === "items") && next !== void 0 && /^\d+$/.test(next)) {
+      step = { kind: "item", index: Number(next) };
+      index += 1;
+    } else if (token === "items") {
+      step = { kind: "item" };
+    } else {
+      break;
+    }
+    const before = child(current.baseline, step);
+    const after = child(current.candidate, step);
+    if (before === void 0 || after === void 0) break;
+    current = { baseline: before, candidate: after, steps: [...current.steps, step] };
+    nodes.unshift(current);
+  }
+  return nodes;
+}
+function child(schema, step) {
+  if (!isRecord7(schema)) return void 0;
+  let found;
+  if (step.kind === "property") {
+    found = isRecord7(schema.properties) ? schema.properties[step.name] : void 0;
+  } else if (step.index === void 0) {
+    found = schema.items;
+  } else {
+    const tuple = Array.isArray(schema.prefixItems) ? schema.prefixItems : schema.items;
+    found = Array.isArray(tuple) ? tuple[step.index] : void 0;
+  }
+  return typeof found === "boolean" || isRecord7(found) ? found : void 0;
+}
+function placeAt(root, steps, value, dialect) {
+  const [step, ...rest] = steps;
+  if (!step) return value;
+  const minimal = (schema) => generateMinimalValid(schema, { dialect, rootSchema: root }) ?? "a";
+  const node = isRecord7(root) ? root : {};
+  const nested = placeAt(child(root, step) ?? true, rest, value, dialect);
+  if (step.kind === "property") {
+    const properties = isRecord7(node.properties) ? node.properties : {};
+    const object = {};
+    for (const name of Array.isArray(node.required) ? node.required : []) {
+      object[name] = minimal(properties[name] ?? true);
+    }
+    object[step.name] = nested;
+    return object;
+  }
+  const minItems = typeof node.minItems === "number" ? Math.min(node.minItems, 64) : 0;
+  if (step.index === void 0) return Array.from({ length: Math.max(1, minItems) }, () => nested);
+  const length = Math.max(step.index + 1, minItems);
+  return Array.from({ length }, (_, index) => {
+    if (index === step.index) return nested;
+    const item = child(root, { kind: "item", index }) ?? child(root, { kind: "item" });
+    return minimal(item ?? true);
+  });
+}
+function isRecord7(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -12104,1764 +13948,6 @@ function search(oldPattern, newPattern, options) {
   }
 }
 
-// src/compat/witness.ts
-var DEFAULT_SAMPLES = 48;
-var EXTRA_KEY = "__mcp_compat_extra__";
-var PATH_KEYWORDS = [
-  "properties",
-  "items",
-  "prefixItems",
-  "additionalProperties",
-  "unevaluatedProperties",
-  "anyOf",
-  "oneOf",
-  "allOf",
-  "not",
-  "then",
-  "else",
-  "if",
-  "contains",
-  "patternProperties",
-  "dependentSchemas",
-  "dependentRequired"
-];
-function generateCounterexample(baseline, candidate, options = {}) {
-  const direction = options.direction ?? "input";
-  const dialect = options.dialect ?? detectDialect(baseline);
-  const maxSamples = options.maxSamples ?? DEFAULT_SAMPLES;
-  if (options.path) {
-    const tokens = pointerTokens(options.path);
-    if (tokens.length > 0) {
-      const nested = nestedCounterexample(baseline, candidate, tokens, direction, dialect, options.findingCode);
-      if (nested !== void 0) {
-        const lifted = liftWitness(baseline, candidate, options.path, nested, dialect, options.findingCode, direction);
-        if (distinguishes(baseline, candidate, lifted, direction, dialect, options.findingCode)) {
-          return lifted;
-        }
-        if (distinguishes(baseline, candidate, nested, direction, dialect, options.findingCode)) {
-          return nested;
-        }
-      }
-    }
-  }
-  const targeted = targetedCounterexample(baseline, candidate, direction, dialect, options.findingCode);
-  if (targeted !== void 0 && distinguishes(baseline, candidate, targeted, direction, dialect, options.findingCode)) {
-    return targeted;
-  }
-  const pool = direction === "input" ? generateCandidatesFromSchema(baseline, { maxSamples, rootSchema: baseline, dialect }) : generateCandidatesFromSchema(candidate, { maxSamples, rootSchema: candidate, dialect });
-  for (const sample of [...pool, ...UNIVERSAL_SAMPLES]) {
-    if (distinguishes(baseline, candidate, sample, direction, dialect, options.findingCode)) return sample;
-  }
-  if (direction === "output" && outputRejectedFinding(options.findingCode)) {
-    const oldPool = generateCandidatesFromSchema(baseline, { maxSamples, rootSchema: baseline, dialect });
-    for (const sample of oldPool) {
-      if (distinguishes(baseline, candidate, sample, direction, dialect, options.findingCode)) return sample;
-    }
-  }
-  const synthesized = direction === "input" ? generateMinimalValid(baseline, { dialect, rootSchema: baseline }) : generateMinimalValid(candidate, { dialect, rootSchema: candidate });
-  if (synthesized !== void 0 && distinguishes(baseline, candidate, synthesized, direction, dialect, options.findingCode)) {
-    return synthesized;
-  }
-  if (direction === "output" && !outputRejectedFinding(options.findingCode)) {
-    return findOutputViolatedWitness(baseline, candidate, dialect, maxSamples);
-  }
-  return targeted;
-}
-function generateCandidatesFromSchema(schema, options = {}) {
-  const maxSamples = options.maxSamples ?? DEFAULT_SAMPLES;
-  const root = options.rootSchema ?? schema;
-  const dialect = options.dialect ?? detectDialect(root);
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  const push2 = (value) => {
-    if (out.length >= maxSamples) return;
-    const key = stableKey(value);
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(value);
-  };
-  const synthesized = synthesizeValid(schema, root, dialect, 0, /* @__PURE__ */ new Set());
-  if (synthesized !== void 0) push2(synthesized);
-  collectSamples(schema, root, dialect, 0, /* @__PURE__ */ new Set(), push2, maxSamples);
-  return out;
-}
-function generateMinimalValid(schema, options = {}) {
-  const dialect = options.dialect ?? detectDialect(options.rootSchema ?? schema);
-  const root = options.rootSchema ?? schema;
-  const synthesized = synthesizeValid(schema, root, dialect, 0, /* @__PURE__ */ new Set());
-  if (synthesized !== void 0 && isValidAgainstDoc(schema, synthesized, dialect, root) === true) return synthesized;
-  const samples = generateCandidatesFromSchema(schema, { ...options, dialect, maxSamples: options.maxSamples ?? 24 });
-  for (const sample of samples) {
-    if (isValidAgainstDoc(schema, sample, dialect, root) === true) return sample;
-  }
-  if (synthesized !== void 0 && isValidAgainstDoc(schema, synthesized, dialect, root) !== false) return synthesized;
-  return samples.find((sample) => isValidAgainstDoc(schema, sample, dialect, root) !== false);
-}
-function liftWitness(baseline, candidate, path, localWitness, dialect, findingCode, direction) {
-  const resolved = dialect ?? detectDialect(baseline);
-  const tokens = pointerTokens(path);
-  if (tokens.length === 0) return localWitness;
-  const output = direction === "output" || outputFindingCode(findingCode);
-  if (findingCode === "REQUIRED_ADDED" || findingCode === "OUTPUT_REQUIRED_REMOVED" || findingCode === "OUTPUT_REQUIRED_WEAKENED") {
-    const source = findingCode === "REQUIRED_ADDED" ? baseline : candidate;
-    const skeleton2 = generateMinimalValid(source, { dialect: resolved, rootSchema: source }) ?? {};
-    return omitAtPath(clone(skeleton2), tokens, source, resolved);
-  }
-  if (isRecord6(localWitness) && EXTRA_KEY in localWitness) return localWitness;
-  if (isRootInstance(baseline, candidate, localWitness, resolved, output)) return localWitness;
-  const primary = output ? candidate : baseline;
-  const skeleton = generateMinimalValid(primary, { dialect: resolved, rootSchema: primary }) ?? {};
-  const lifted = setAtPath(clone(skeleton), tokens, localWitness, primary, resolved, findingCode);
-  const cleaned = stripClosedExtras(lifted, primary);
-  if (output) {
-    if (isValidAgainst(candidate, cleaned, resolved) === true && isValidAgainst(baseline, cleaned, resolved) === false) {
-      return cleaned;
-    }
-    if (isValidAgainst(candidate, lifted, resolved) === true) return lifted;
-  } else {
-    if (isValidAgainst(baseline, cleaned, resolved) !== false) return cleaned;
-    if (isValidAgainst(baseline, lifted, resolved) !== false) return lifted;
-  }
-  const fallback = output ? baseline : candidate;
-  const fallbackSkeleton = generateMinimalValid(fallback, { dialect: resolved, rootSchema: fallback }) ?? skeleton;
-  const fromFallback = stripClosedExtras(
-    setAtPath(clone(fallbackSkeleton), tokens, localWitness, fallback, resolved, findingCode),
-    fallback
-  );
-  return fromFallback;
-}
-function extraPropertyWitness(baseline, candidate, dialect) {
-  const resolved = dialect ?? detectDialect(baseline);
-  const base = generateMinimalValid(baseline, { dialect: resolved, rootSchema: baseline });
-  const object = isRecord6(base) ? { ...base } : {};
-  const violating = extraValueDistinguishing(baseline, candidate, resolved);
-  object[EXTRA_KEY] = violating;
-  if (!("a" in object) && schemaHasProperty(baseline, "a")) object.a = "ok";
-  if (!("a" in object) && looksLikeNamedObject(baseline)) object.a = "ok";
-  return object;
-}
-function nestedCounterexample(baseline, candidate, tokens, direction, dialect, findingCode) {
-  const oldNested = schemaAtTokens(baseline, tokens, dialect);
-  const newNested = schemaAtTokens(candidate, tokens, dialect);
-  if (oldNested === void 0 && newNested === void 0) return void 0;
-  const left = oldNested ?? true;
-  const right = newNested ?? true;
-  const targeted = targetedCounterexample(
-    isRecord6(left) || typeof left === "boolean" ? left : true,
-    isRecord6(right) || typeof right === "boolean" ? right : true,
-    direction,
-    dialect,
-    findingCode
-  );
-  if (targeted !== void 0) return targeted;
-  const nestedOptions = { direction, dialect };
-  if (findingCode !== void 0) nestedOptions.findingCode = findingCode;
-  return generateCounterexample(left, right, nestedOptions);
-}
-function targetedCounterexample(baseline, candidate, direction, dialect, findingCode) {
-  if (baseline === true && candidate !== true) {
-    return canonicalForRejected(candidate, dialect);
-  }
-  if (!isRecord6(baseline) || !isRecord6(candidate)) {
-    if (candidate === false) return generateMinimalValid(baseline, { dialect, rootSchema: baseline });
-    return void 0;
-  }
-  if (findingCode === "REQUIRED_ADDED" || newlyRequired(baseline, candidate).length > 0) {
-    const missing = newlyRequired(baseline, candidate)[0];
-    const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
-    if (isRecord6(minimal) && missing) {
-      const next = { ...minimal };
-      delete next[missing];
-      return next;
-    }
-  }
-  if (findingCode === "OUTPUT_REQUIRED_REMOVED" || findingCode === "OUTPUT_REQUIRED_WEAKENED") {
-    const dropped = droppedRequired(baseline, candidate)[0];
-    const produced = generateMinimalValid(candidate, { dialect, rootSchema: candidate });
-    if (isRecord6(produced) && dropped) {
-      const next = { ...produced };
-      delete next[dropped];
-      if (distinguishes(baseline, candidate, next, "output", dialect, findingCode)) return next;
-      const repaired = repairOutputOmitted(candidate, next, dropped, dialect);
-      if (repaired !== void 0) return repaired;
-      return next;
-    }
-  }
-  if (direction === "output" && !outputRejectedFinding(findingCode)) {
-    const outputTargeted = outputTargetedCounterexample(baseline, candidate, dialect, findingCode);
-    if (outputTargeted !== void 0) return outputTargeted;
-  }
-  const droppedEnum = droppedEnumValue(baseline, candidate);
-  if (droppedEnum !== void 0) return droppedEnum;
-  const typeWitness = removedTypeValue(baseline, candidate);
-  if (typeWitness !== void 0) return typeWitness;
-  const boundWitness = numericBoundaryWitness(baseline, candidate, dialect);
-  if (boundWitness !== void 0) return boundWitness;
-  const lengthWitness = stringLengthWitness(baseline, candidate);
-  if (lengthWitness !== void 0) return lengthWitness;
-  const extra = additionalPropertiesWitness(baseline, candidate, dialect);
-  if (extra !== void 0 && direction === "input") return extra;
-  if (extra !== void 0 && direction === "output") return extra;
-  const patterned = patternPropertiesWitness(baseline, candidate, dialect);
-  if (patterned !== void 0) return patterned;
-  const names = propertyNamesWitness(baseline, candidate, dialect);
-  if (names !== void 0) return names;
-  const oneOfWitness = oneOfOverlapWitness(baseline, candidate, dialect);
-  if (oneOfWitness !== void 0) return oneOfWitness;
-  const unique = uniqueItemsWitness(baseline, candidate, dialect);
-  if (unique !== void 0) return unique;
-  const multiple = multipleOfWitness(baseline, candidate, dialect);
-  if (multiple !== void 0) return multiple;
-  const props = propertyCountWitness(baseline, candidate, dialect);
-  if (props !== void 0) return props;
-  const contains2 = containsWitness(baseline, candidate, dialect);
-  if (contains2 !== void 0) return contains2;
-  const conditional = conditionalWitness(baseline, candidate, dialect);
-  if (conditional !== void 0) return conditional;
-  const tuple = tupleWitness(baseline, candidate, dialect);
-  if (tuple !== void 0) return tuple;
-  return void 0;
-}
-function collectSamples(schema, root, dialect, depth, seenRefs, push2, maxSamples) {
-  if (depth > 12) return;
-  if (schema === true) {
-    for (const value of UNIVERSAL_SAMPLES) push2(value);
-    return;
-  }
-  if (schema === false) return;
-  if (!isRecord6(schema)) return;
-  if (typeof schema.$ref === "string") {
-    const resolved = resolveLocal(schema.$ref, root, seenRefs);
-    if (resolved !== void 0) {
-      const siblings = { ...schema };
-      delete siblings.$ref;
-      collectSamples(resolved, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-      if (Object.keys(siblings).some((key) => !ANNOTATION_KEYS.has(key))) {
-        collectSamples({ allOf: [resolved, siblings] }, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-      }
-      return;
-    }
-  }
-  if (typeof schema.$dynamicRef === "string") {
-  }
-  if ("const" in schema) {
-    push2(clone(schema.const));
-    return;
-  }
-  if (Array.isArray(schema.enum)) {
-    for (const value of schema.enum) push2(clone(value));
-    return;
-  }
-  if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
-    const merged = mergeAllOf(schema);
-    if (merged) collectSamples(merged, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-    for (const branch of schema.allOf) {
-      if (isSchema2(branch)) collectSamples(branch, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-    }
-  }
-  if (Array.isArray(schema.anyOf)) {
-    for (const branch of schema.anyOf) {
-      if (isSchema2(branch)) collectSamples(branch, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-    }
-  }
-  if (Array.isArray(schema.oneOf)) {
-    for (const branch of schema.oneOf) {
-      if (isSchema2(branch)) collectSamples(branch, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-    }
-  }
-  if (isSchema2(schema.if) || isSchema2(schema.then) || isSchema2(schema.else)) {
-    if (isSchema2(schema.then)) collectSamples(intersect(schema, schema.then), root, dialect, depth + 1, seenRefs, push2, maxSamples);
-    if (isSchema2(schema.else)) collectSamples(intersect(schema, schema.else), root, dialect, depth + 1, seenRefs, push2, maxSamples);
-    if (isSchema2(schema.if)) collectSamples(schema.if, root, dialect, depth + 1, seenRefs, push2, maxSamples);
-  }
-  const types = typeList(schema);
-  const wanted = types.length > 0 ? types : inferTypes(schema);
-  if (wanted.includes("object") || wanted.length === 0 || "not" in schema) {
-    for (const object of objectSamples(schema, root, dialect, depth, seenRefs, maxSamples)) push2(object);
-  }
-  if ((wanted.includes("array") || schemaAcceptsArrays(schema)) && (wanted.includes("array") || wanted.length === 0 || "items" in schema || "prefixItems" in schema)) {
-    for (const array of arraySamples(schema, root, dialect, depth, seenRefs)) push2(array);
-  }
-  if (wanted.includes("string") || wanted.length === 0) {
-    for (const value of stringSamples(schema)) push2(value);
-  }
-  if (wanted.includes("integer") || wanted.includes("number") || wanted.length === 0) {
-    for (const value of numberSamples(schema, dialect, wanted.includes("integer") && !wanted.includes("number"))) {
-      push2(value);
-    }
-  }
-  if (wanted.includes("boolean") || wanted.length === 0) {
-    push2(true);
-    push2(false);
-  }
-  if (wanted.includes("null")) push2(null);
-  if ("not" in schema && isSchema2(schema.not)) {
-    for (const value of [...UNIVERSAL_SAMPLES, "ok", 2, { id: "a" }, ["a"]]) {
-      if (isValidAgainst(schema.not, value, dialect) === false) push2(value);
-    }
-  }
-}
-function objectSamples(schema, root, dialect, depth, seenRefs, maxSamples) {
-  const properties = isRecord6(schema.properties) ? schema.properties : {};
-  const required = Array.isArray(schema.required) ? schema.required.filter((item) => typeof item === "string") : [];
-  const names = [.../* @__PURE__ */ new Set([...required, ...Object.keys(properties)])];
-  const synthesized = synthesizeObject(schema, root, dialect, depth, seenRefs);
-  const base = synthesized ? { ...synthesized } : {};
-  if (!synthesized) {
-    for (const name of required) {
-      const child = isSchema2(properties[name]) ? properties[name] : true;
-      base[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-    }
-    applyObjectDependencies(base, schema, root, dialect, depth, seenRefs);
-  }
-  const objects = [{ ...base }];
-  const optional = names.filter((name) => !required.includes(name));
-  for (const name of optional) {
-    const child = isSchema2(properties[name]) ? properties[name] : true;
-    for (const variant of childVariants(child, root, dialect, depth + 1, seenRefs)) {
-      const next = { ...base, [name]: variant };
-      applyObjectDependencies(next, schema, root, dialect, depth, seenRefs);
-      objects.push(next);
-    }
-  }
-  if (optional.length > 1) {
-    const allOptional = { ...base };
-    for (const name of optional) {
-      const child = isSchema2(properties[name]) ? properties[name] : true;
-      allOptional[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-    }
-    applyObjectDependencies(allOptional, schema, root, dialect, depth, seenRefs);
-    objects.push(allOptional);
-  }
-  for (const name of names) {
-    const isolated = {};
-    for (const requiredName of required) {
-      if (requiredName === name) continue;
-      isolated[requiredName] = validChildValue(isSchema2(properties[requiredName]) ? properties[requiredName] : true, root, dialect, depth + 1, seenRefs);
-    }
-    isolated[name] = validChildValue(isSchema2(properties[name]) ? properties[name] : true, root, dialect, depth + 1, seenRefs);
-    applyObjectDependencies(isolated, schema, root, dialect, depth, seenRefs);
-    objects.push(isolated);
-  }
-  for (const name of required) {
-    const child = isSchema2(properties[name]) ? properties[name] : true;
-    for (const variant of childVariants(child, root, dialect, depth + 1, seenRefs)) {
-      const next = { ...base, [name]: variant };
-      applyObjectDependencies(next, schema, root, dialect, depth, seenRefs);
-      objects.push(next);
-    }
-  }
-  for (const branch of [...Array.isArray(schema.oneOf) ? schema.oneOf : [], ...Array.isArray(schema.anyOf) ? schema.anyOf : []]) {
-    if (!isRecord6(branch)) continue;
-    const branchRequired = Array.isArray(branch.required) ? branch.required.filter((item) => typeof item === "string") : [];
-    if (branchRequired.length === 0) continue;
-    const next = { ...base };
-    for (const name of branchRequired) {
-      const child = isSchema2(properties[name]) ? properties[name] : true;
-      next[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-    }
-    applyObjectDependencies(next, schema, root, dialect, depth, seenRefs);
-    objects.push(next);
-  }
-  if (schema.additionalProperties !== false && schema.unevaluatedProperties !== false) {
-    objects.push({ ...base, [EXTRA_KEY]: extraValueRejectedBy(schema) === 1 ? "x" : 1 });
-    objects.push({ ...base, [EXTRA_KEY]: 1 });
-  }
-  for (const object of patternPropertySamples(schema, root, dialect, depth, seenRefs, base)) {
-    objects.push(object);
-  }
-  for (const object of propertyNameSamples(schema, root, dialect, depth, seenRefs, base)) {
-    objects.push(object);
-  }
-  if (typeof schema.minProperties === "number" && schema.minProperties > Object.keys(base).length) {
-    const filled = { ...base };
-    for (let i = Object.keys(filled).length; i < schema.minProperties; i += 1) {
-      filled[`p${i}`] = 1;
-    }
-    objects.push(filled);
-  }
-  return objects.slice(0, maxSamples);
-}
-function arraySamples(schema, root, dialect, depth, seenRefs) {
-  const view = tupleView(schema, dialect);
-  const arrays = [];
-  const minItems = typeof schema.minItems === "number" ? schema.minItems : 0;
-  const maxItems = typeof schema.maxItems === "number" ? schema.maxItems : Math.max(minItems, view.prefix.length, 2);
-  const unique = schema.uniqueItems === true;
-  const item = validChildValue(view.rest, root, dialect, depth + 1, seenRefs);
-  const alt = alternateChildValue(view.rest, root, dialect, depth + 1, seenRefs, item);
-  const synthesized = synthesizeArray(schema, root, dialect, depth, seenRefs);
-  if (synthesized) arrays.push(synthesized);
-  if (minItems === 0) arrays.push([]);
-  if (view.tuple) {
-    const tuple = [];
-    for (const slot of view.prefix) {
-      tuple.push(validChildValue(slot, root, dialect, depth + 1, seenRefs));
-    }
-    arrays.push(tuple);
-    arrays.push([...tuple, item]);
-  } else {
-    arrays.push([item]);
-    arrays.push(unique ? [item, alt] : [item, item]);
-    if (stableKey(alt) !== stableKey(item)) arrays.push([item, alt]);
-  }
-  if (minItems > 0) {
-    arrays.push(fillArray(minItems, view, root, dialect, depth, seenRefs, unique));
-  }
-  if (maxItems >= 0) {
-    arrays.push(fillArray(maxItems + 1, view, root, dialect, depth, seenRefs, false));
-  }
-  if (unique) {
-    arrays.push([item, item]);
-  }
-  if (isSchema2(schema.contains)) {
-    const containsValue = validChildValue(schema.contains, root, dialect, depth + 1, seenRefs);
-    arrays.push(minItems > 1 ? [...fillArray(minItems - 1, view, root, dialect, depth, seenRefs, unique), containsValue] : [containsValue]);
-    arrays.push([item]);
-  }
-  return arrays;
-}
-function fillArray(length, view, root, dialect, depth, seenRefs, unique) {
-  const filled = [];
-  for (let index = 0; index < length; index += 1) {
-    const slot = index < view.prefix.length ? view.prefix[index] ?? view.rest : view.rest;
-    let value = validChildValue(slot, root, dialect, depth + 1, seenRefs);
-    if (value === "" && isValidAgainst(slot, "a", dialect) === true) value = "a";
-    if (unique) {
-      let bump = 0;
-      while (filled.some((item) => stableKey(item) === stableKey(value)) && bump < 8) {
-        value = alternateChildValue(slot, root, dialect, depth + 1, seenRefs, value, bump + 1);
-        bump += 1;
-      }
-    }
-    filled.push(value);
-  }
-  return filled;
-}
-function stringSamples(schema) {
-  const min = typeof schema.minLength === "number" ? schema.minLength : 0;
-  const max = typeof schema.maxLength === "number" ? schema.maxLength : Math.max(min, 3);
-  const values = /* @__PURE__ */ new Set();
-  const preferred = synthesizeString(schema);
-  if (preferred !== void 0) values.add(preferred);
-  values.add("a".repeat(Math.max(min, 0)));
-  values.add("a".repeat(Math.max(min + 1, 1)));
-  values.add("a".repeat(Math.max(max, 0)));
-  values.add("a".repeat(Math.max(max + 1, 0)));
-  for (const extra of ["", "a", "ab", "abc", "ok", "markdown", "plain", "aaa"]) values.add(extra);
-  if (typeof schema.format === "string") {
-    values.add(formatExample(schema.format));
-    values.add("not-a-format");
-  }
-  if (typeof schema.pattern === "string") {
-    values.add("x");
-    values.add("abc");
-    const patterned = stringMatchingPattern(schema.pattern, min, max);
-    if (patterned !== void 0) values.add(patterned);
-  }
-  return [...values];
-}
-function numberSamples(schema, dialect, integersOnly) {
-  const values = new Set(integersOnly ? [0, 1, -1, 2, 5, 10, 50] : [0, 1, -1, 0.5, 1.5, 5, 10, 50]);
-  const synthesized = synthesizeNumber(schema, dialect, integersOnly);
-  if (synthesized !== void 0) values.add(synthesized);
-  const min = effectiveMinimum(schema, dialect);
-  const max = effectiveMaximum(schema, dialect);
-  if (min) {
-    values.add(min.value);
-    values.add(min.inclusive ? min.value : min.value + (integersOnly ? 1 : 0.5));
-    values.add(min.value - (integersOnly ? 1 : 0.5));
-    if (!min.inclusive) values.add(min.value + 1);
-  }
-  if (max) {
-    values.add(max.value);
-    values.add(max.inclusive ? max.value : max.value - (integersOnly ? 1 : 0.5));
-    values.add(max.value + (integersOnly ? 1 : 0.5));
-  }
-  if (min && max) {
-    values.add((min.value + max.value) / 2);
-  }
-  if (typeof schema.multipleOf === "number" && schema.multipleOf !== 0) {
-    values.add(schema.multipleOf);
-    values.add(schema.multipleOf * 2);
-    values.add(schema.multipleOf + 1);
-    values.add(0);
-  }
-  return [...values];
-}
-function synthesizeValid(schema, root, dialect, depth, seenRefs) {
-  if (depth > 12) return void 0;
-  if (schema === true) return "a";
-  if (schema === false) return void 0;
-  if (!isRecord6(schema)) return void 0;
-  if (typeof schema.$ref === "string") {
-    const resolved = resolveLocal(schema.$ref, root, seenRefs);
-    if (resolved !== void 0) return synthesizeValid(resolved, root, dialect, depth + 1, seenRefs);
-  }
-  if (typeof schema.$dynamicRef === "string") {
-  }
-  if ("const" in schema) return clone(schema.const);
-  if (Array.isArray(schema.enum) && schema.enum.length > 0) return clone(schema.enum[0]);
-  if (Array.isArray(schema.allOf) && schema.allOf.length > 0) {
-    const merged = mergeAllOf(schema);
-    if (merged) {
-      const value = synthesizeValid(merged, root, dialect, depth + 1, seenRefs);
-      if (value !== void 0 && isValidAgainstDoc(schema, value, dialect, root) === true) return value;
-    }
-  }
-  for (const key of ["oneOf", "anyOf"]) {
-    const branches = schema[key];
-    if (!Array.isArray(branches)) continue;
-    for (const branch of branches) {
-      if (!isSchema2(branch)) continue;
-      const value = synthesizeValid(intersect(schemaWithout(schema, key), branch), root, dialect, depth + 1, seenRefs);
-      if (value !== void 0 && isValidAgainstDoc(schema, value, dialect, root) === true) return value;
-    }
-  }
-  const types = typeList(schema);
-  const wanted = types.length > 0 ? types : inferTypes(schema);
-  if (wanted.includes("object") || wanted.length === 0 && looksLikeObjectSchema(schema)) {
-    const object = synthesizeObject(schema, root, dialect, depth, seenRefs);
-    if (object && isValidAgainstDoc(schema, object, dialect, root) !== false) return object;
-  }
-  if (wanted.includes("array") || schema.items !== void 0 || schema.prefixItems !== void 0 || schema.minItems !== void 0) {
-    const array = synthesizeArray(schema, root, dialect, depth, seenRefs);
-    if (array && isValidAgainstDoc(schema, array, dialect, root) !== false) return array;
-  }
-  if (wanted.includes("string") || schema.minLength !== void 0 || schema.pattern !== void 0 || schema.format !== void 0) {
-    const text = synthesizeString(schema);
-    if (text !== void 0 && isValidAgainstDoc(schema, text, dialect, root) !== false) return text;
-  }
-  if (wanted.includes("integer") || wanted.includes("number") || schema.minimum !== void 0 || schema.multipleOf !== void 0) {
-    const numeric = synthesizeNumber(schema, dialect, wanted.includes("integer") && !wanted.includes("number"));
-    if (numeric !== void 0 && isValidAgainstDoc(schema, numeric, dialect, root) !== false) return numeric;
-  }
-  if (wanted.includes("boolean")) return true;
-  if (wanted.includes("null")) return null;
-  if (isSchema2(schema.if) || isSchema2(schema.then) || isSchema2(schema.else)) {
-    const probe = looksLikeObjectSchema(schema) ? synthesizeObject(schema, root, dialect, depth, seenRefs) ?? {} : true;
-    const ifSchema = isSchema2(schema.if) ? schema.if : true;
-    const branch = isValidAgainstDoc(ifSchema, probe, dialect, root) === true ? schema.then : schema.else;
-    if (isSchema2(branch)) {
-      const value = synthesizeValid(intersect(schemaWithout(schema, "if"), branch), root, dialect, depth + 1, seenRefs);
-      if (value !== void 0) return value;
-    }
-  }
-  if ("not" in schema) {
-    for (const value of ["a", "ok", 1, 0, true, false, {}, { id: "a" }, [], ["a"], ...UNIVERSAL_SAMPLES]) {
-      if (isValidAgainstDoc(schema, value, dialect, root) === true) return value;
-    }
-  }
-  return void 0;
-}
-function synthesizeObject(schema, root, dialect, depth, seenRefs) {
-  const properties = isRecord6(schema.properties) ? schema.properties : {};
-  const required = stringList(schema.required);
-  const object = {};
-  for (const name of required) {
-    const child = isSchema2(properties[name]) ? properties[name] : true;
-    object[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-  }
-  applyObjectDependencies(object, schema, root, dialect, depth, seenRefs);
-  if (typeof schema.minProperties === "number") {
-    const optional = Object.keys(properties).filter((name) => !(name in object));
-    for (const name of optional) {
-      if (Object.keys(object).length >= schema.minProperties) break;
-      object[name] = validChildValue(isSchema2(properties[name]) ? properties[name] : true, root, dialect, depth + 1, seenRefs);
-    }
-    for (let i = Object.keys(object).length; i < schema.minProperties; i += 1) {
-      if (schema.additionalProperties === false || schema.unevaluatedProperties === false) break;
-      object[`p${i}`] = schema.additionalProperties && isRecord6(schema.additionalProperties) ? validChildValue(schema.additionalProperties, root, dialect, depth + 1, seenRefs) : 1;
-    }
-  }
-  applyConditionals(object, schema, root, dialect, depth, seenRefs);
-  return object;
-}
-function synthesizeArray(schema, root, dialect, depth, seenRefs) {
-  const view = tupleView(schema, dialect);
-  const minItems = typeof schema.minItems === "number" ? schema.minItems : 0;
-  const length = Math.max(minItems, view.tuple ? view.prefix.length : 0);
-  const unique = schema.uniqueItems === true;
-  const array = fillArray(length, view, root, dialect, depth, seenRefs, unique);
-  if (isSchema2(schema.contains)) {
-    const containsValue = validChildValue(schema.contains, root, dialect, depth + 1, seenRefs);
-    const minContains = typeof schema.minContains === "number" ? schema.minContains : 1;
-    let matched = array.filter((item) => isValidAgainstDoc(schema.contains, item, dialect, root) === true).length;
-    while (matched < minContains) {
-      array.push(containsValue);
-      matched += 1;
-    }
-  }
-  return array;
-}
-function synthesizeString(schema) {
-  const min = typeof schema.minLength === "number" ? schema.minLength : 0;
-  const max = typeof schema.maxLength === "number" ? schema.maxLength : void 0;
-  if (typeof schema.format === "string") {
-    const formatted = formatExample(schema.format);
-    if (formatted.length >= min && (max === void 0 || formatted.length <= max) && matchesPattern(schema, formatted)) {
-      return formatted;
-    }
-  }
-  if (typeof schema.pattern === "string") {
-    const patterned = stringMatchingPattern(schema.pattern, min, max ?? Math.max(min, 8));
-    if (patterned !== void 0) return patterned;
-  }
-  let value = "a".repeat(Math.max(min, 0));
-  if (max !== void 0 && value.length > max) value = value.slice(0, max);
-  if (value.length < min) value = "a".repeat(min);
-  return value;
-}
-function synthesizeNumber(schema, dialect, integersOnly) {
-  const min = effectiveMinimum(schema, dialect);
-  const max = effectiveMaximum(schema, dialect);
-  let value = 0;
-  if (min) value = min.inclusive ? min.value : min.value + (integersOnly ? 1 : 0.5);
-  if (max && (min ? value > max.value || !max.inclusive && value >= max.value : false)) {
-    value = max.inclusive ? max.value : max.value - (integersOnly ? 1 : 0.5);
-  }
-  if (!min && max && value > max.value) value = max.inclusive ? max.value : max.value - (integersOnly ? 1 : 0.5);
-  if (typeof schema.multipleOf === "number" && schema.multipleOf !== 0) {
-    const step = schema.multipleOf;
-    value = Math.ceil(value / step) * step;
-    if (integersOnly) value = Math.round(value);
-    if (min && (min.inclusive ? value < min.value : value <= min.value)) value += step;
-    if (max && (max.inclusive ? value > max.value : value >= max.value)) value -= step;
-  } else if (integersOnly) {
-    value = Math.ceil(value);
-    if (min && !min.inclusive && value <= min.value) value = Math.floor(min.value) + 1;
-  }
-  return value;
-}
-function applyObjectDependencies(object, schema, root, dialect, depth, seenRefs) {
-  const properties = isRecord6(schema.properties) ? schema.properties : {};
-  for (let pass = 0; pass < 6; pass += 1) {
-    let changed = false;
-    const dependentRequired = isRecord6(schema.dependentRequired) ? schema.dependentRequired : draft04DependentRequired(schema);
-    if (dependentRequired) {
-      for (const [trigger, names] of Object.entries(dependentRequired)) {
-        if (!(trigger in object)) continue;
-        for (const name of stringList(names)) {
-          if (name in object) continue;
-          object[name] = validChildValue(isSchema2(properties[name]) ? properties[name] : true, root, dialect, depth + 1, seenRefs);
-          changed = true;
-        }
-      }
-    }
-    if (isRecord6(schema.dependentSchemas)) {
-      for (const [trigger, dep] of Object.entries(schema.dependentSchemas)) {
-        if (!(trigger in object) || !isSchema2(dep)) continue;
-        const resolved = isRecord6(dep) && typeof dep.$ref === "string" ? resolveLocal(dep.$ref, root, new Set(seenRefs)) ?? dep : dep;
-        if (!isRecord6(resolved)) continue;
-        for (const name of stringList(resolved.required)) {
-          if (name in object) continue;
-          const child = isRecord6(resolved.properties) && isSchema2(resolved.properties[name]) ? resolved.properties[name] : isSchema2(properties[name]) ? properties[name] : true;
-          object[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-          changed = true;
-        }
-        if (isRecord6(resolved.properties)) {
-          for (const [name, child] of Object.entries(resolved.properties)) {
-            if (!(name in object) || !isSchema2(child)) continue;
-            if (isValidAgainstDoc(child, object[name], dialect, root) === true) continue;
-            object[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-            changed = true;
-          }
-        }
-        if (isValidAgainstDoc(resolved, object, dialect, root) === false) {
-          const filled = synthesizeValid(resolved, root, dialect, depth + 1, new Set(seenRefs));
-          if (isRecord6(filled)) {
-            for (const [name, value] of Object.entries(filled)) {
-              if (!(name in object)) {
-                object[name] = value;
-                changed = true;
-              }
-            }
-          }
-        }
-      }
-    }
-    if (!changed) break;
-  }
-}
-function applyConditionals(object, schema, root, dialect, depth, seenRefs) {
-  if (!isSchema2(schema.if)) return;
-  const matched = isValidAgainstDoc(schema.if, object, dialect, root) === true;
-  const branch = matched ? schema.then : schema.else;
-  if (!isRecord6(branch)) return;
-  for (const name of stringList(branch.required)) {
-    if (name in object) continue;
-    const properties = isRecord6(schema.properties) ? schema.properties : {};
-    const child = isRecord6(branch.properties) && isSchema2(branch.properties[name]) ? branch.properties[name] : isSchema2(properties[name]) ? properties[name] : true;
-    object[name] = validChildValue(child, root, dialect, depth + 1, seenRefs);
-  }
-}
-function validChildValue(schema, root, dialect, depth, seenRefs) {
-  const synthesized = synthesizeValid(schema, root, dialect, depth, new Set(seenRefs));
-  if (synthesized !== void 0 && isValidAgainstDoc(schema, synthesized, dialect, root) === true) return synthesized;
-  const samples = [];
-  collectSamples(schema, root, dialect, depth, new Set(seenRefs), (value) => samples.push(value), 8);
-  for (const sample of samples) {
-    if (isValidAgainstDoc(schema, sample, dialect, root) === true) return sample;
-  }
-  return synthesized ?? fallbackValue(schema);
-}
-function childVariants(schema, root, dialect, depth, seenRefs) {
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  const push2 = (value) => {
-    const key = stableKey(value);
-    if (seen.has(key)) return;
-    if (isValidAgainstDoc(schema, value, dialect, root) !== true) return;
-    seen.add(key);
-    out.push(value);
-  };
-  const synthesized = synthesizeValid(schema, root, dialect, depth, new Set(seenRefs));
-  if (synthesized !== void 0) push2(synthesized);
-  if (isRecord6(schema) && typeof schema.$ref === "string") {
-    const resolved = resolveLocal(schema.$ref, root, new Set(seenRefs));
-    if (resolved !== void 0) {
-      for (const value of childVariants(resolved, root, dialect, depth + 1, seenRefs)) push2(value);
-    }
-  }
-  if (isRecord6(schema) && Array.isArray(schema.enum)) {
-    for (const value of schema.enum) push2(clone(value));
-  }
-  if (isRecord6(schema) && "const" in schema) push2(clone(schema.const));
-  if (isRecord6(schema) && Array.isArray(schema.oneOf)) {
-    for (const branch of schema.oneOf) {
-      if (!isSchema2(branch)) continue;
-      const value = synthesizeValid(branch, root, dialect, depth + 1, new Set(seenRefs));
-      if (value !== void 0) push2(value);
-      for (const variant of childVariants(branch, root, dialect, depth + 1, seenRefs)) push2(variant);
-    }
-  }
-  if (isRecord6(schema) && Array.isArray(schema.anyOf)) {
-    for (const branch of schema.anyOf) {
-      if (!isSchema2(branch)) continue;
-      const value = synthesizeValid(branch, root, dialect, depth + 1, new Set(seenRefs));
-      if (value !== void 0) push2(value);
-      for (const variant of childVariants(branch, root, dialect, depth + 1, seenRefs)) push2(variant);
-    }
-  }
-  if (isRecord6(schema) && isRecord6(schema.properties)) {
-    const base = isRecord6(synthesized) ? synthesized : {};
-    for (const [name, child] of Object.entries(schema.properties)) {
-      if (!isRecord6(child) || !Array.isArray(child.enum)) continue;
-      for (const value of child.enum) push2({ ...base, [name]: clone(value) });
-    }
-  }
-  for (const value of ["a", "ok", 1, true, false, { id: "a" }, { id: "a", name: "b" }, ["a"]]) push2(value);
-  return out.slice(0, 16);
-}
-function alternateChildValue(schema, root, dialect, depth, seenRefs, current, salt = 1) {
-  const samples = [];
-  collectSamples(schema, root, dialect, depth, new Set(seenRefs), (value) => samples.push(value), 12);
-  for (const sample of samples) {
-    if (stableKey(sample) !== stableKey(current) && isValidAgainstDoc(schema, sample, dialect, root) === true) return sample;
-  }
-  if (typeof current === "string") return `${current}${"x".repeat(salt)}`;
-  if (typeof current === "number") return current + salt;
-  if (typeof current === "boolean") return !current;
-  if (Array.isArray(current)) return [...current, salt];
-  if (isRecord6(current)) return { ...current, [`alt${salt}`]: salt };
-  return salt;
-}
-function distinguishes(baseline, candidate, witness, direction, dialect, findingCode) {
-  const oldValid = isValidAgainst(baseline, witness, schemaDialect(baseline, dialect));
-  const newValid = isValidAgainst(candidate, witness, schemaDialect(candidate, dialect));
-  if (oldValid === void 0 || newValid === void 0) return false;
-  if (direction === "input") return oldValid && !newValid;
-  if (outputRejectedFinding(findingCode)) return oldValid && !newValid;
-  return newValid && !oldValid;
-}
-function schemaDialect(schema, fallback) {
-  if (isRecord6(schema) && schema.$schema !== void 0) return detectDialect(schema);
-  return fallback;
-}
-function outputRejectedFinding(findingCode) {
-  return findingCode === "OUTPUT_SCHEMA_REMOVED" || findingCode === "SCHEMA_NOW_ACCEPTS_VALUES";
-}
-function outputFindingCode(findingCode) {
-  return typeof findingCode === "string" && (findingCode.startsWith("OUTPUT_") || findingCode === "UNEVALUATED_PROPERTIES_OPENED");
-}
-function findOutputViolatedWitness(baseline, candidate, dialect, maxSamples = DEFAULT_SAMPLES) {
-  const resolved = dialect ?? detectDialect(candidate);
-  const pool = [
-    ...generateCandidatesFromSchema(candidate, { maxSamples, rootSchema: candidate, dialect: schemaDialect(candidate, resolved) }),
-    ...UNIVERSAL_SAMPLES,
-    null,
-    true,
-    false,
-    0,
-    1,
-    "",
-    "a",
-    {},
-    []
-  ];
-  const minimal = generateMinimalValid(candidate, { dialect: schemaDialect(candidate, resolved), rootSchema: candidate });
-  if (minimal !== void 0) pool.unshift(minimal);
-  for (const sample of pool) {
-    if (distinguishes(baseline, candidate, sample, "output", resolved)) return sample;
-  }
-  return void 0;
-}
-function outputTargetedCounterexample(baseline, candidate, dialect, findingCode) {
-  if (!isRecord6(baseline) || !isRecord6(candidate)) {
-    return findOutputViolatedWitness(baseline, candidate, dialect);
-  }
-  const addedEnum = addedEnumValue(baseline, candidate);
-  if (addedEnum !== void 0 && distinguishes(baseline, candidate, addedEnum, "output", dialect, findingCode)) {
-    return addedEnum;
-  }
-  const addedType = addedTypeValue(baseline, candidate);
-  if (addedType !== void 0 && distinguishes(baseline, candidate, addedType, "output", dialect, findingCode)) {
-    return addedType;
-  }
-  const boundWitness = numericBoundaryWitness(candidate, baseline, dialect);
-  if (boundWitness !== void 0 && distinguishes(baseline, candidate, boundWitness, "output", dialect, findingCode)) {
-    return boundWitness;
-  }
-  const lengthWitness = stringLengthWitness(candidate, baseline);
-  if (lengthWitness !== void 0 && distinguishes(baseline, candidate, lengthWitness, "output", dialect, findingCode)) {
-    return lengthWitness;
-  }
-  const extra = outputExtraPropertyWitness(baseline, candidate, dialect);
-  if (extra !== void 0) return extra;
-  const unique = uniqueItemsRemovedWitness(baseline, candidate, dialect);
-  if (unique !== void 0) return unique;
-  const multiple = multipleOfWitness(candidate, baseline, dialect);
-  if (multiple !== void 0 && distinguishes(baseline, candidate, multiple, "output", dialect, findingCode)) {
-    return multiple;
-  }
-  const oneOfWitness = outputOneOfWitness(baseline, candidate, dialect);
-  if (oneOfWitness !== void 0) return oneOfWitness;
-  if ("not" in baseline || "not" in candidate) {
-    const notWitness = findOutputViolatedWitness(baseline, candidate, dialect);
-    if (notWitness !== void 0) return notWitness;
-  }
-  return findOutputViolatedWitness(baseline, candidate, dialect);
-}
-function addedEnumValue(baseline, candidate) {
-  const oldValues = enumOrConst(baseline);
-  const newValues = enumOrConst(candidate);
-  if (!newValues) return void 0;
-  if (!oldValues) return newValues[0];
-  return newValues.find((value) => !oldValues.some((item) => stableKey(item) === stableKey(value)));
-}
-function addedTypeValue(baseline, candidate) {
-  const oldTypes = typeList(baseline);
-  const newTypes = typeList(candidate);
-  if (newTypes.length === 0) return void 0;
-  if (oldTypes.length === 0) return canonicalOfType(newTypes[0] ?? "string");
-  const added = newTypes.filter((type) => !typeCovered(oldTypes, type));
-  if (added.length === 0) return void 0;
-  return canonicalOfType(added[0] ?? "string");
-}
-function outputExtraPropertyWitness(baseline, candidate, dialect) {
-  if (!isRecord6(baseline) || !isRecord6(candidate)) return void 0;
-  const oldOpen = extraPropertySchema(baseline);
-  const newOpen = extraPropertySchema(candidate);
-  if (oldOpen !== false || newOpen === false) return void 0;
-  const witness = extraPropertyWitness(candidate, baseline, dialect);
-  if (distinguishes(baseline, candidate, witness, "output", dialect)) return witness;
-  return void 0;
-}
-function uniqueItemsRemovedWitness(baseline, candidate, dialect) {
-  if (baseline.uniqueItems !== true || candidate.uniqueItems === true) return void 0;
-  const swapped = uniqueItemsWitness({ ...candidate, uniqueItems: false }, { ...baseline, uniqueItems: true }, dialect);
-  if (swapped !== void 0 && distinguishes(baseline, candidate, swapped, "output", dialect)) return swapped;
-  const relaxed = { ...candidate };
-  delete relaxed.uniqueItems;
-  const view = tupleView(candidate, dialect);
-  const item = validChildValue(view.rest, candidate, dialect, 0, /* @__PURE__ */ new Set());
-  const duplicate = [item, item];
-  if (distinguishes(baseline, candidate, duplicate, "output", dialect)) return duplicate;
-  return void 0;
-}
-function outputOneOfWitness(baseline, candidate, dialect) {
-  const samples = [
-    ...generateCandidatesFromSchema(candidate, { dialect, rootSchema: candidate, maxSamples: 32 }),
-    ...UNIVERSAL_SAMPLES,
-    true,
-    false,
-    null,
-    0,
-    "a"
-  ];
-  for (const sample of samples) {
-    if (distinguishes(baseline, candidate, sample, "output", dialect)) return sample;
-  }
-  return void 0;
-}
-function repairOutputOmitted(schema, value, omittedName, dialect) {
-  if (!isRecord6(schema)) return void 0;
-  if (isValidAgainst(schema, value, dialect) === true) return value;
-  const next = { ...value };
-  const properties = isRecord6(schema.properties) ? schema.properties : {};
-  const minProperties = typeof schema.minProperties === "number" ? schema.minProperties : 0;
-  for (const [name, child] of Object.entries(properties)) {
-    if (name === omittedName || name in next) continue;
-    next[name] = validChildValue(isSchema2(child) ? child : true, schema, dialect, 0, /* @__PURE__ */ new Set());
-    if (Object.keys(next).length >= Math.max(minProperties, 1) && isValidAgainst(schema, next, dialect) === true) {
-      return next;
-    }
-  }
-  return isValidAgainst(schema, next, dialect) === true ? next : void 0;
-}
-function newlyRequired(baseline, candidate) {
-  const oldRequired = new Set(stringList(baseline.required));
-  return stringList(candidate.required).filter((name) => !oldRequired.has(name));
-}
-function droppedRequired(baseline, candidate) {
-  const newRequired = new Set(stringList(candidate.required));
-  return stringList(baseline.required).filter((name) => !newRequired.has(name));
-}
-function droppedEnumValue(baseline, candidate) {
-  const oldValues = enumOrConst(baseline);
-  const newValues = enumOrConst(candidate);
-  if (!oldValues || !newValues) return void 0;
-  return oldValues.find((value) => !newValues.some((item) => stableKey(item) === stableKey(value)));
-}
-function removedTypeValue(baseline, candidate) {
-  const oldTypes = typeList(baseline);
-  const newTypes = typeList(candidate);
-  if (oldTypes.length === 0 || newTypes.length === 0) return void 0;
-  const missing = oldTypes.filter((type) => !typeCovered(newTypes, type));
-  if (missing.length === 0) return void 0;
-  return canonicalOfType(missing[0] ?? "string");
-}
-function numericBoundaryWitness(baseline, candidate, dialect) {
-  const samples = numberSamples(
-    { ...baseline, ...candidate, minimum: void 0, maximum: void 0, exclusiveMinimum: void 0, exclusiveMaximum: void 0 },
-    dialect,
-    typeList(baseline).includes("integer") || typeList(candidate).includes("integer")
-  );
-  const oldMin = effectiveMinimum(baseline, dialect);
-  const newMin = effectiveMinimum(candidate, dialect);
-  const oldMax = effectiveMaximum(baseline, dialect);
-  const newMax = effectiveMaximum(candidate, dialect);
-  if (oldMin && newMin) {
-    const mid = midpointLower(oldMin, newMin);
-    if (mid !== void 0) samples.unshift(mid);
-  } else if (!oldMin && newMin) {
-    samples.unshift(newMin.inclusive ? newMin.value - 1 : newMin.value);
-  }
-  if (oldMax && newMax) {
-    const mid = midpointUpper(oldMax, newMax);
-    if (mid !== void 0) samples.unshift(mid);
-    const lo = Math.floor(Math.min(oldMax.value, newMax.value));
-    const hi = Math.ceil(Math.max(oldMax.value, newMax.value));
-    for (let value = lo; value <= hi; value += 1) samples.unshift(value);
-  }
-  for (const sample of samples) {
-    if (satisfiesNumber(sample, baseline, dialect) && !satisfiesNumber(sample, candidate, dialect)) return sample;
-  }
-  return void 0;
-}
-function stringLengthWitness(baseline, candidate) {
-  const oldMax = typeof baseline.maxLength === "number" ? baseline.maxLength : void 0;
-  const newMax = typeof candidate.maxLength === "number" ? candidate.maxLength : void 0;
-  const oldMin = typeof baseline.minLength === "number" ? baseline.minLength : 0;
-  if (newMax !== void 0 && (oldMax === void 0 || newMax < oldMax)) {
-    const length = newMax + 1;
-    if (length >= oldMin && (oldMax === void 0 || length <= oldMax)) return "a".repeat(Math.max(length, 1));
-  }
-  const newMin = typeof candidate.minLength === "number" ? candidate.minLength : void 0;
-  if (newMin !== void 0 && newMin > oldMin) {
-    const length = Math.max(newMin - 1, 1);
-    if (length >= 0 && (oldMax === void 0 || length <= oldMax) && length < newMin) return "a".repeat(length);
-    if (newMin - 1 >= 0 && (oldMax === void 0 || newMin - 1 <= oldMax)) return "a".repeat(newMin - 1);
-  }
-  return void 0;
-}
-function matchesRegex(pattern, value) {
-  try {
-    return new RegExp(pattern).test(value);
-  } catch {
-    return false;
-  }
-}
-function synthesizePatternKey(pattern, forbiddenPatterns = [], forbiddenNames = []) {
-  const forbidden = new Set(forbiddenNames);
-  const candidates = [
-    "a",
-    "ab",
-    "abc",
-    "abcd",
-    "a1",
-    "x",
-    "x-a",
-    "id",
-    "aa",
-    "b",
-    "key",
-    "n1",
-    "foo",
-    ...Array.from({ length: 8 }, (_, index) => "a".repeat(index + 1)),
-    ...Array.from({ length: 6 }, (_, index) => `x${index}`)
-  ];
-  for (const candidate of candidates) {
-    if (forbidden.has(candidate)) continue;
-    if (!matchesRegex(pattern, candidate)) continue;
-    if (forbiddenPatterns.some((other) => matchesRegex(other, candidate))) continue;
-    return candidate;
-  }
-  for (let length = 1; length <= 8; length += 1) {
-    const candidate = "a".repeat(length);
-    if (forbidden.has(candidate)) continue;
-    if (!matchesRegex(pattern, candidate)) continue;
-    if (forbiddenPatterns.some((other) => matchesRegex(other, candidate))) continue;
-    return candidate;
-  }
-  return void 0;
-}
-function patternKeysFor(schema) {
-  const patterns = isRecord6(schema.patternProperties) ? Object.keys(schema.patternProperties) : [];
-  const names = [
-    ...Object.keys(isRecord6(schema.properties) ? schema.properties : {}),
-    ...stringList(schema.required)
-  ];
-  const keys = [];
-  if (isRecord6(schema.propertyNames) && typeof schema.propertyNames.pattern === "string") {
-    for (const key of propertyNameCandidates(schema.propertyNames.pattern)) keys.push(key);
-  }
-  for (const pattern of patterns) {
-    const key = synthesizePatternKey(pattern, [], names);
-    if (key) keys.push(key);
-  }
-  return [...new Set(keys)];
-}
-function propertyNameCandidates(pattern) {
-  const seeds = ["a", "ab", "abc", "abcd", "a1", "x", "x-a", "b", "aa", "id"];
-  return seeds.filter((key) => matchesRegex(pattern, key));
-}
-function patternPropertySamples(schema, root, dialect, depth, seenRefs, base) {
-  if (!isRecord6(schema.patternProperties)) return [];
-  const objects = [];
-  const names = Object.keys(isRecord6(schema.properties) ? schema.properties : {});
-  for (const [pattern, child] of Object.entries(schema.patternProperties)) {
-    const key = synthesizePatternKey(pattern, [], names);
-    if (!key) continue;
-    const value = validChildValue(isSchema2(child) ? child : true, root, dialect, depth + 1, seenRefs);
-    objects.push({ ...base, [key]: value });
-  }
-  return objects;
-}
-function propertyNameSamples(schema, root, dialect, depth, seenRefs, base) {
-  const pattern = isRecord6(schema.propertyNames) && typeof schema.propertyNames.pattern === "string" ? schema.propertyNames.pattern : void 0;
-  const keys = pattern ? propertyNameCandidates(pattern) : patternKeysFor(schema);
-  const objects = [];
-  for (const key of keys) {
-    if (key in base) continue;
-    const value = schema.additionalProperties && isRecord6(schema.additionalProperties) ? validChildValue(schema.additionalProperties, root, dialect, depth + 1, seenRefs) : "a";
-    objects.push({ ...base, [key]: value });
-  }
-  return objects;
-}
-function patternPropertiesWitness(baseline, candidate, dialect) {
-  const oldPatterns = isRecord6(baseline.patternProperties) ? baseline.patternProperties : {};
-  const newPatterns = isRecord6(candidate.patternProperties) ? candidate.patternProperties : {};
-  const removed = Object.keys(oldPatterns).filter((pattern) => !(pattern in newPatterns));
-  if (removed.length === 0) return void 0;
-  const remaining = Object.keys(newPatterns);
-  const names = [
-    ...Object.keys(isRecord6(candidate.properties) ? candidate.properties : {}),
-    ...Object.keys(isRecord6(baseline.properties) ? baseline.properties : {})
-  ];
-  const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
-  const base = isRecord6(minimal) ? { ...minimal } : {};
-  for (const pattern of removed) {
-    const key = synthesizePatternKey(pattern, remaining, names);
-    if (!key) continue;
-    const child = isSchema2(oldPatterns[pattern]) ? oldPatterns[pattern] : true;
-    const witness = { ...base, [key]: validChildValue(child, baseline, dialect, 0, /* @__PURE__ */ new Set()) };
-    if (isValidAgainst(baseline, witness, dialect) === true && isValidAgainst(candidate, witness, dialect) === false) {
-      return witness;
-    }
-  }
-  return void 0;
-}
-function propertyNamesWitness(baseline, candidate, dialect) {
-  const oldPattern = isRecord6(baseline.propertyNames) && typeof baseline.propertyNames.pattern === "string" ? baseline.propertyNames.pattern : void 0;
-  if (!oldPattern) return void 0;
-  const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
-  const base = isRecord6(minimal) ? { ...minimal } : {};
-  for (const key of propertyNameCandidates(oldPattern)) {
-    const witness = { ...base, [key]: "a" };
-    if (isValidAgainst(baseline, witness, dialect) === true && isValidAgainst(candidate, witness, dialect) === false) {
-      return witness;
-    }
-    const again = { ...base, [key]: 1 };
-    if (isValidAgainst(baseline, again, dialect) === true && isValidAgainst(candidate, again, dialect) === false) {
-      return again;
-    }
-  }
-  return void 0;
-}
-function additionalPropertiesWitness(baseline, candidate, dialect) {
-  const oldOpen = extraPropertySchema(baseline);
-  const newOpen = extraPropertySchema(candidate);
-  if (oldOpen === false) return void 0;
-  if (newOpen === true) return void 0;
-  return extraPropertyWitness(baseline, candidate, dialect);
-}
-function extraPropertySchema(schema) {
-  if (schema.additionalProperties === false || schema.unevaluatedProperties === false) return false;
-  if (isSchema2(schema.additionalProperties) && schema.additionalProperties !== true) return schema.additionalProperties;
-  if (isSchema2(schema.unevaluatedProperties) && schema.unevaluatedProperties !== true) return schema.unevaluatedProperties;
-  return true;
-}
-function oneOfOverlapWitness(baseline, candidate, dialect) {
-  if (!Array.isArray(baseline.oneOf) || !Array.isArray(candidate.oneOf)) return void 0;
-  const samples = [
-    ...generateCandidatesFromSchema(baseline, { dialect, rootSchema: baseline, maxSamples: 32 }),
-    "abc",
-    "ab",
-    "a",
-    "abcd"
-  ];
-  for (const sample of samples) {
-    const oldMatches = matchCount(baseline.oneOf, sample, dialect, baseline);
-    const newMatches = matchCount(candidate.oneOf, sample, dialect, candidate);
-    if (oldMatches === 1 && newMatches !== 1 && isValidAgainst(baseline, sample, dialect) === true) {
-      return sample;
-    }
-  }
-  return void 0;
-}
-function uniqueItemsWitness(baseline, candidate, dialect) {
-  if (candidate.uniqueItems !== true || baseline.uniqueItems === true) return void 0;
-  const relaxed = { ...baseline };
-  delete relaxed.uniqueItems;
-  const view = tupleView(baseline, dialect);
-  const maxItems = typeof baseline.maxItems === "number" ? baseline.maxItems : 4;
-  const minItems = typeof baseline.minItems === "number" ? baseline.minItems : 0;
-  const seeds = [];
-  const minimal = generateMinimalValid(relaxed, { dialect, rootSchema: relaxed });
-  if (Array.isArray(minimal)) seeds.push([...minimal]);
-  const prefix = view.prefix.map((slot) => validChildValue(slot, baseline, dialect, 0, /* @__PURE__ */ new Set()));
-  if (prefix.length > 0) seeds.push(prefix);
-  const restValue = validChildValue(view.rest, baseline, dialect, 0, /* @__PURE__ */ new Set());
-  const duplicate = [restValue, restValue];
-  while (duplicate.length < minItems && duplicate.length < maxItems) {
-    duplicate.push(restValue);
-  }
-  if (duplicate.length >= 2 && duplicate.length <= maxItems) seeds.unshift(duplicate);
-  seeds.push([restValue, restValue]);
-  const slotSchema = (index) => index < view.prefix.length ? view.prefix[index] ?? view.rest : view.rest;
-  for (const seed of seeds) {
-    const grown = [...seed];
-    while (grown.length < Math.max(2, typeof baseline.minItems === "number" ? baseline.minItems : 0) && grown.length < maxItems) {
-      grown.push(validChildValue(slotSchema(grown.length), baseline, dialect, 0, /* @__PURE__ */ new Set()));
-    }
-    const candidates = [grown];
-    const pool = [restValue, ...grown, true, 1, 0, "a", 3];
-    for (const value of pool) {
-      for (let target = 0; target < Math.max(grown.length, 1); target += 1) {
-        if (isValidAgainst(slotSchema(target), value, dialect) !== true) continue;
-        const replaced = grown.length === 0 ? [value] : [...grown];
-        if (grown.length > 0) replaced[Math.min(target, replaced.length - 1)] = value;
-        candidates.push(replaced);
-        if (replaced.length < maxItems && isValidAgainst(slotSchema(replaced.length), value, dialect) === true) {
-          candidates.push([...replaced, value]);
-        }
-      }
-      if (grown.length < maxItems && isValidAgainst(slotSchema(grown.length), value, dialect) === true) {
-        const appended = [...grown, value];
-        candidates.push(appended);
-        if (appended.length < maxItems && isValidAgainst(slotSchema(appended.length), value, dialect) === true) {
-          candidates.push([...appended, value]);
-        }
-      }
-    }
-    for (let source = 0; source < grown.length; source += 1) {
-      if (grown.length < maxItems) candidates.push([...grown, grown[source]]);
-      for (let target = 0; target < grown.length; target += 1) {
-        if (source === target) continue;
-        if (isValidAgainst(slotSchema(target), grown[source], dialect) !== true) continue;
-        const replaced = [...grown];
-        replaced[target] = grown[source];
-        candidates.push(replaced);
-        if (replaced.length < maxItems) candidates.push([...replaced, grown[source]]);
-      }
-    }
-    for (const witness of candidates) {
-      if (isValidAgainst(baseline, witness, dialect) === true && isValidAgainst(candidate, witness, dialect) === false) {
-        return witness;
-      }
-    }
-  }
-  return void 0;
-}
-function multipleOfWitness(baseline, candidate, dialect) {
-  if (typeof candidate.multipleOf !== "number") return void 0;
-  if (baseline.multipleOf === candidate.multipleOf) return void 0;
-  const samples = numberSamples(baseline, dialect, typeList(baseline).includes("integer") || typeList(candidate).includes("integer"));
-  for (const sample of samples) {
-    if (satisfiesNumber(sample, baseline, dialect) && !satisfiesNumber(sample, candidate, dialect)) return sample;
-  }
-  const fallback = candidate.multipleOf + 1;
-  if (satisfiesNumber(fallback, baseline, dialect) && !satisfiesNumber(fallback, candidate, dialect)) return fallback;
-  return void 0;
-}
-function propertyCountWitness(baseline, candidate, dialect) {
-  if (typeof candidate.minProperties === "number") {
-    const oldMin = typeof baseline.minProperties === "number" ? baseline.minProperties : 0;
-    if (candidate.minProperties > oldMin) {
-      const minimal = generateMinimalValid(baseline, { dialect, rootSchema: baseline });
-      if (isRecord6(minimal) && Object.keys(minimal).length < candidate.minProperties) return minimal;
-      return {};
-    }
-  }
-  if (typeof candidate.maxProperties === "number") {
-    const oldMax = typeof baseline.maxProperties === "number" ? baseline.maxProperties : void 0;
-    if (oldMax === void 0 || candidate.maxProperties < oldMax) {
-      const witness = {};
-      for (let i = 0; i <= candidate.maxProperties; i += 1) witness[`k${i}`] = 1;
-      return witness;
-    }
-  }
-  return void 0;
-}
-function containsWitness(baseline, candidate, dialect) {
-  if (!isSchema2(candidate.contains)) return void 0;
-  if (stableKey(baseline.contains) === stableKey(candidate.contains) && baseline.minContains === candidate.minContains) {
-    return void 0;
-  }
-  const samples = generateCandidatesFromSchema(baseline, { dialect, rootSchema: baseline, maxSamples: 8 });
-  const arrays = samples.filter((sample) => Array.isArray(sample));
-  if (arrays[0]) return arrays[0];
-  return [validChildValue(isSchema2(baseline.items) ? baseline.items : true, baseline, dialect, 0, /* @__PURE__ */ new Set())];
-}
-function conditionalWitness(baseline, candidate, dialect) {
-  if (!("if" in baseline) && !("if" in candidate) && !("then" in candidate) && !("else" in candidate)) return void 0;
-  const samples = generateCandidatesFromSchema(baseline, { dialect, rootSchema: baseline, maxSamples: 24 });
-  for (const sample of samples) {
-    if (isValidAgainst(baseline, sample, dialect) === true && isValidAgainst(candidate, sample, dialect) === false) {
-      return sample;
-    }
-  }
-  return void 0;
-}
-function tupleWitness(baseline, candidate, dialect) {
-  const oldView = tupleView(baseline, dialect);
-  const newView = tupleView(candidate, dialect);
-  if (!oldView.tuple && !newView.tuple) return void 0;
-  const slot = oldView.prefix[0] ?? oldView.rest;
-  return [validChildValue(slot, baseline, dialect, 0, /* @__PURE__ */ new Set())];
-}
-function extraValueRejectedBy(schema) {
-  if (!isRecord6(schema)) return 1;
-  const extra = extraPropertySchema(schema);
-  if (extra === false) return 1;
-  if (isRecord6(extra) && extra.type === "string") return 1;
-  if (isRecord6(extra) && extra.type === "number") return "nope";
-  if (isRecord6(extra) && extra.type === "integer") return "nope";
-  return 1;
-}
-function extraValueDistinguishing(baseline, candidate, dialect) {
-  const oldExtra = isRecord6(baseline) ? extraPropertySchema(baseline) : true;
-  const newExtra = isRecord6(candidate) ? extraPropertySchema(candidate) : true;
-  const candidates = [];
-  if (oldExtra === true || oldExtra === void 0) {
-    candidates.push("x", 1, true, { a: "ok" });
-  } else if (oldExtra !== false) {
-    const synthesized = generateMinimalValid(oldExtra, { dialect, rootSchema: isRecord6(baseline) ? baseline : oldExtra });
-    if (synthesized !== void 0) candidates.push(synthesized);
-    candidates.push("x", "", 1, true);
-  } else {
-    candidates.push("x", 1);
-  }
-  for (const value of candidates) {
-    const oldOk = oldExtra === true || oldExtra === void 0 || isValidAgainst(oldExtra, value, dialect) === true;
-    const newOk = newExtra === true || newExtra === void 0 ? true : newExtra === false ? false : isValidAgainst(newExtra, value, dialect) === true;
-    if (oldOk && !newOk) return value;
-  }
-  return extraValueRejectedBy(candidate);
-}
-function canonicalForRejected(schema, dialect) {
-  if (schema === false) return {};
-  const samples = generateCandidatesFromSchema(true, { dialect, maxSamples: 8 });
-  for (const sample of samples) {
-    if (isValidAgainst(schema, sample, dialect) === false) return sample;
-  }
-  return 1;
-}
-function matchCount(branches, value, dialect, root) {
-  let count2 = 0;
-  for (const branch of branches) {
-    if (!isSchema2(branch)) continue;
-    const resolved = typeof branch.$ref === "string" && isRecord6(branch) ? resolveLocal(String(branch.$ref), root, /* @__PURE__ */ new Set()) ?? branch : branch;
-    if (isValidAgainst(resolved, value, dialect) === true) count2 += 1;
-  }
-  return count2;
-}
-function mergeAllOf(schema) {
-  if (!Array.isArray(schema.allOf)) return void 0;
-  const merged = { ...schema };
-  delete merged.allOf;
-  for (const branch of schema.allOf) {
-    if (branch === true) continue;
-    if (branch === false) return false;
-    if (!isRecord6(branch)) return void 0;
-    for (const [key, value] of Object.entries(branch)) {
-      if (ANNOTATION_KEYS.has(key)) {
-        merged[key] = value;
-        continue;
-      }
-      if (!(key in merged)) {
-        merged[key] = value;
-        continue;
-      }
-      if (stableKey(merged[key]) !== stableKey(value)) return void 0;
-    }
-  }
-  return merged;
-}
-function intersect(left, right) {
-  if (left === true) return right;
-  if (right === true) return left;
-  if (left === false || right === false) return false;
-  if (!isRecord6(left) || !isRecord6(right)) return { allOf: [left, right] };
-  return { allOf: [left, right] };
-}
-function schemaWithout(schema, key) {
-  const next = { ...schema };
-  delete next[key];
-  return next;
-}
-var MAX_REF_DEPTH = 3;
-function resolveLocal(ref, root, seen) {
-  if (!ref.startsWith("#")) return void 0;
-  let depth = 0;
-  while (seen.has(`${ref}\0${depth}`)) depth += 1;
-  if (depth >= MAX_REF_DEPTH) return void 0;
-  seen.add(`${ref}\0${depth}`);
-  if (ref === "#" || ref === "#/") return root;
-  if (ref.startsWith("#/")) {
-    const tokens = ref.slice(2).split("/").map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"));
-    let current = root;
-    for (const token of tokens) {
-      if (Array.isArray(current)) {
-        const index = Number(token);
-        if (!Number.isInteger(index) || index < 0 || index >= current.length) return void 0;
-        current = current[index];
-        continue;
-      }
-      if (!isRecord6(current) || !(token in current)) return void 0;
-      current = current[token];
-    }
-    return isSchema2(current) ? current : void 0;
-  }
-  return findAnchor(root, ref.slice(1));
-}
-function findAnchor(schema, anchor, seen = /* @__PURE__ */ new WeakSet()) {
-  if (!isRecord6(schema) || seen.has(schema)) return void 0;
-  seen.add(schema);
-  if (schema.$anchor === anchor || schema.$dynamicAnchor === anchor) return schema;
-  for (const key of ["$defs", "definitions", "properties", "patternProperties", "dependentSchemas"]) {
-    const group = schema[key];
-    if (!isRecord6(group)) continue;
-    for (const child of Object.values(group)) {
-      const found = isSchema2(child) ? findAnchor(child, anchor, seen) : void 0;
-      if (found) return found;
-    }
-  }
-  if (isSchema2(schema.items)) {
-    const found = findAnchor(schema.items, anchor, seen);
-    if (found) return found;
-  }
-  if (Array.isArray(schema.items)) {
-    for (const item of schema.items) {
-      const found = isSchema2(item) ? findAnchor(item, anchor, seen) : void 0;
-      if (found) return found;
-    }
-  }
-  if (Array.isArray(schema.prefixItems)) {
-    for (const item of schema.prefixItems) {
-      const found = isSchema2(item) ? findAnchor(item, anchor, seen) : void 0;
-      if (found) return found;
-    }
-  }
-  for (const key of ["additionalProperties", "unevaluatedProperties", "contains", "propertyNames", "not", "if", "then", "else"]) {
-    if (!isSchema2(schema[key])) continue;
-    const found = findAnchor(schema[key], anchor, seen);
-    if (found) return found;
-  }
-  for (const key of ["anyOf", "oneOf", "allOf"]) {
-    if (!Array.isArray(schema[key])) continue;
-    for (const branch of schema[key]) {
-      const found = isSchema2(branch) ? findAnchor(branch, anchor, seen) : void 0;
-      if (found) return found;
-    }
-  }
-  return void 0;
-}
-function pointerTokens(path) {
-  const parts = path.split("/").filter((part) => part.length > 0).map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~"));
-  const start = parts.findIndex((part) => PATH_KEYWORDS.includes(part));
-  if (start < 0) return [];
-  return parts.slice(start);
-}
-function schemaAtTokens(schema, tokens, dialect) {
-  let current = schema;
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token === void 0) return void 0;
-    if (current === true) return true;
-    if (!isRecord6(current) && !Array.isArray(current)) return void 0;
-    if (token === "properties" || token === "patternProperties" || token === "dependentSchemas" || token === "$defs" || token === "definitions") {
-      const name = tokens[index + 1];
-      if (name === void 0 || !isRecord6(current) || !isRecord6(current[token])) return void 0;
-      current = current[token][name];
-      index += 1;
-      continue;
-    }
-    if (token === "items") {
-      if (!isRecord6(current)) return void 0;
-      if (Array.isArray(current.items)) {
-        const maybeIndex = tokens[index + 1];
-        if (maybeIndex !== void 0 && /^\d+$/.test(maybeIndex)) {
-          current = current.items[Number(maybeIndex)];
-          index += 1;
-          continue;
-        }
-      }
-      current = isRecord6(current) ? current.items ?? true : true;
-      continue;
-    }
-    if (token === "prefixItems") {
-      const maybeIndex = tokens[index + 1];
-      if (!isRecord6(current) || !Array.isArray(current.prefixItems) || maybeIndex === void 0) return void 0;
-      current = current.prefixItems[Number(maybeIndex)];
-      index += 1;
-      continue;
-    }
-    if (token === "anyOf" || token === "oneOf" || token === "allOf") {
-      const maybeIndex = tokens[index + 1];
-      if (!isRecord6(current) || !Array.isArray(current[token]) || maybeIndex === void 0) return void 0;
-      current = current[token][Number(maybeIndex)];
-      index += 1;
-      continue;
-    }
-    if (!isRecord6(current) || !(token in current)) {
-      if (token === "additionalProperties" || token === "unevaluatedProperties" || token === "contains") return true;
-      return void 0;
-    }
-    current = current[token];
-  }
-  return isSchema2(current) ? current : void 0;
-}
-function setAtPath(rootValue, tokens, localWitness, schema, dialect, findingCode) {
-  if (tokens.length === 0) return localWitness;
-  const [head, ...rest] = tokens;
-  if (head === void 0) return localWitness;
-  if (head === "properties" && rest[0]) {
-    const object = isRecord6(rootValue) ? { ...rootValue } : {};
-    const childTokens = rest.slice(1);
-    if (findingCode === "REQUIRED_ADDED" && childTokens.length === 0) {
-      delete object[rest[0]];
-      return object;
-    }
-    const child = object[rest[0]] ?? generateMinimalValid(childSchema(schema, "properties", rest[0]), { dialect, rootSchema: schema });
-    object[rest[0]] = setAtPath(child, childTokens, localWitness, childSchema(schema, "properties", rest[0]), dialect, findingCode);
-    return object;
-  }
-  if (head === "items" || head === "prefixItems") {
-    const view = isRecord6(schema) ? tupleView(schema, dialect) : { prefix: [], rest: true, tuple: false };
-    const array = Array.isArray(rootValue) ? [...rootValue] : [];
-    const indexed = rest[0] !== void 0 && /^\d+$/.test(rest[0]);
-    const index = indexed ? Number(rest[0]) : head === "items" ? view.prefix.length : 0;
-    while (array.length <= index) {
-      const slot = array.length < view.prefix.length ? view.prefix[array.length] ?? view.rest : view.rest;
-      array.push(generateMinimalValid(slot, { dialect, rootSchema: schema }) ?? validChildValue(slot, schema, dialect, 0, /* @__PURE__ */ new Set()));
-    }
-    array[index] = setAtPath(array[index], indexed ? rest.slice(1) : rest, localWitness, childSchema(schema, head, indexed ? rest[0] : void 0), dialect, findingCode);
-    return array;
-  }
-  if (head === "additionalProperties" || head === "unevaluatedProperties") {
-    const object = isRecord6(rootValue) ? { ...rootValue } : {};
-    object[EXTRA_KEY] = localWitness;
-    return object;
-  }
-  if (head === "anyOf" || head === "oneOf" || head === "allOf" || head === "not" || head === "then" || head === "else" || head === "if") {
-    const nextSchema = rest[0] !== void 0 && /^\d+$/.test(rest[0]) ? schemaAtTokens(schema, [head, rest[0]], dialect) ?? schema : schema;
-    return setAtPath(rootValue, rest[0] !== void 0 && /^\d+$/.test(rest[0]) ? rest.slice(1) : rest, localWitness, nextSchema, dialect, findingCode);
-  }
-  if (head === "dependentSchemas" && rest[0]) {
-    return setAtPath(rootValue, rest.slice(1), localWitness, schema, dialect, findingCode);
-  }
-  if (head === "contains") {
-    const array = Array.isArray(rootValue) ? [...rootValue] : [];
-    if (array.length === 0) array.push(localWitness);
-    else array[0] = setAtPath(array[0], rest, localWitness, childSchema(schema, "contains", void 0), dialect, findingCode);
-    return array;
-  }
-  return localWitness;
-}
-function omitAtPath(rootValue, tokens, schema, dialect) {
-  if (tokens.length === 0) return rootValue;
-  const [head, ...rest] = tokens;
-  if (head === "properties" && rest[0]) {
-    const object = isRecord6(rootValue) ? { ...rootValue } : {};
-    if (rest.length === 1) {
-      delete object[rest[0]];
-      return object;
-    }
-    object[rest[0]] = omitAtPath(object[rest[0]], rest.slice(1), childSchema(schema, "properties", rest[0]), dialect);
-    return object;
-  }
-  if (head === "items" || head === "prefixItems") {
-    const array = Array.isArray(rootValue) ? [...rootValue] : [];
-    const indexed = rest[0] !== void 0 && /^\d+$/.test(rest[0]);
-    const index = indexed ? Number(rest[0]) : 0;
-    if (array[index] !== void 0) {
-      array[index] = omitAtPath(array[index], indexed ? rest.slice(1) : rest, childSchema(schema, head, indexed ? rest[0] : void 0), dialect);
-    }
-    return array;
-  }
-  if (head === "anyOf" || head === "oneOf" || head === "allOf" || head === "not" || head === "then" || head === "else") {
-    return omitAtPath(rootValue, rest[0] !== void 0 && /^\d+$/.test(rest[0]) ? rest.slice(1) : rest, schema, dialect);
-  }
-  if (head === "required" && rest[0] && isRecord6(rootValue)) {
-    const object = { ...rootValue };
-    delete object[rest[0]];
-    return object;
-  }
-  return rootValue;
-}
-function childSchema(schema, key, name) {
-  if (!isRecord6(schema)) return true;
-  if (key === "properties" && name && isRecord6(schema.properties) && isSchema2(schema.properties[name])) {
-    return schema.properties[name];
-  }
-  if ((key === "items" || key === "prefixItems") && Array.isArray(schema[key]) && name && /^\d+$/.test(name)) {
-    const slot = schema[key][Number(name)];
-    return isSchema2(slot) ? slot : true;
-  }
-  if (key === "items" && isSchema2(schema.items)) return schema.items;
-  if (key === "contains" && isSchema2(schema.contains)) return schema.contains;
-  return true;
-}
-function isRootInstance(baseline, candidate, value, dialect, output = false) {
-  const oldValid = isValidAgainst(baseline, value, schemaDialect(baseline, dialect));
-  const newValid = isValidAgainst(candidate, value, schemaDialect(candidate, dialect));
-  if (output) return newValid === true && oldValid === false;
-  if (oldValid === true || newValid === true) return true;
-  return false;
-}
-function stripClosedExtras(value, schema) {
-  if (!isRecord6(schema) || !isRecord6(value)) return value;
-  if (schema.additionalProperties !== false && schema.unevaluatedProperties !== false) return value;
-  const allowed = /* @__PURE__ */ new Set([
-    ...Object.keys(isRecord6(schema.properties) ? schema.properties : {}),
-    ...stringList(schema.required)
-  ]);
-  const patterns = isRecord6(schema.patternProperties) ? Object.keys(schema.patternProperties) : [];
-  const next = {};
-  for (const [key, child] of Object.entries(value)) {
-    if (allowed.has(key) || key === EXTRA_KEY || patterns.some((pattern) => matchesRegex(pattern, key))) {
-      next[key] = child;
-    }
-  }
-  return next;
-}
-function satisfiesNumber(value, schema, dialect) {
-  const types = typeList(schema);
-  if (types.includes("integer") && !types.includes("number") && !Number.isInteger(value)) return false;
-  const min = effectiveMinimum(schema, dialect);
-  const max = effectiveMaximum(schema, dialect);
-  if (min) {
-    if (min.inclusive ? value < min.value : value <= min.value) return false;
-  }
-  if (max) {
-    if (max.inclusive ? value > max.value : value >= max.value) return false;
-  }
-  if (typeof schema.multipleOf === "number" && schema.multipleOf !== 0) {
-    const ratio = value / schema.multipleOf;
-    if (Math.abs(ratio - Math.round(ratio)) > 1e-10) return false;
-  }
-  return true;
-}
-function midpointLower(oldBound, newBound) {
-  if (newBound.value > oldBound.value) return (oldBound.value + newBound.value) / 2;
-  if (newBound.value === oldBound.value && !newBound.inclusive && oldBound.inclusive) return oldBound.value;
-  return void 0;
-}
-function midpointUpper(oldBound, newBound) {
-  if (newBound.value < oldBound.value) return (oldBound.value + newBound.value) / 2;
-  if (newBound.value === oldBound.value && !newBound.inclusive && oldBound.inclusive) return oldBound.value;
-  return void 0;
-}
-function enumOrConst(schema) {
-  if ("const" in schema) return [schema.const];
-  if (Array.isArray(schema.enum)) return schema.enum;
-  return void 0;
-}
-function typeList(schema) {
-  if (typeof schema.type === "string") return [schema.type];
-  if (Array.isArray(schema.type)) return schema.type.filter((item) => typeof item === "string");
-  return [];
-}
-function inferTypes(schema) {
-  const types = [];
-  if (schema.properties || schema.required || schema.additionalProperties !== void 0 || schema.minProperties !== void 0 || schema.dependentRequired || schema.dependentSchemas) {
-    types.push("object");
-  }
-  if (schema.items || schema.prefixItems || schema.minItems !== void 0 || schema.contains) types.push("array");
-  if (schema.minLength !== void 0 || schema.maxLength !== void 0 || schema.pattern || schema.format) types.push("string");
-  if (schema.minimum !== void 0 || schema.maximum !== void 0 || schema.exclusiveMinimum !== void 0 || schema.multipleOf !== void 0) {
-    types.push("number");
-  }
-  return types;
-}
-function typeCovered(types, type) {
-  if (types.includes(type)) return true;
-  return type === "integer" && types.includes("number");
-}
-function canonicalOfType(type) {
-  switch (type) {
-    case "string":
-      return "x";
-    case "number":
-      return 0.5;
-    case "integer":
-      return 1;
-    case "boolean":
-      return true;
-    case "null":
-      return null;
-    case "array":
-      return [];
-    case "object":
-      return {};
-    default:
-      return "x";
-  }
-}
-function fallbackValue(schema) {
-  if (schema === true || schema === false) return null;
-  if (!isRecord6(schema)) return null;
-  if ("const" in schema) return clone(schema.const);
-  if (Array.isArray(schema.enum) && schema.enum[0] !== void 0) return clone(schema.enum[0]);
-  const types = typeList(schema);
-  const inferred = types[0] ?? inferTypes(schema)[0] ?? "string";
-  if (inferred === "string") return synthesizeString(schema) ?? "a";
-  if (inferred === "array") return [];
-  if (inferred === "object") return {};
-  if (inferred === "integer") return 1;
-  if (inferred === "number") return 0;
-  return canonicalOfType(inferred);
-}
-function formatExample(format) {
-  switch (format) {
-    case "email":
-    case "idn-email":
-      return "user@example.com";
-    case "uri":
-    case "uri-reference":
-      return "https://example.com";
-    case "uuid":
-      return "123e4567-e89b-12d3-a456-426614174000";
-    case "date-time":
-      return "2020-01-01T00:00:00Z";
-    case "date":
-      return "2020-01-01";
-    case "ipv4":
-      return "127.0.0.1";
-    case "hostname":
-      return "example.com";
-    default:
-      return "formatted";
-  }
-}
-function matchesPattern(schema, value) {
-  if (typeof schema.pattern !== "string") return true;
-  try {
-    return new RegExp(schema.pattern).test(value);
-  } catch {
-    return true;
-  }
-}
-function stringMatchingPattern(pattern, min, max) {
-  const candidates = ["", "a", "aa", "aaa", "abc", "id", "red", "ok", "0", "A", "markdown", "plain", "a".repeat(Math.max(min, 1))];
-  try {
-    const regex = new RegExp(pattern);
-    for (const candidate of candidates) {
-      if (candidate.length >= min && candidate.length <= Math.max(max, min) && regex.test(candidate)) return candidate;
-    }
-    for (let length = min; length <= Math.max(max, min); length += 1) {
-      const value = "a".repeat(length);
-      if (regex.test(value)) return value;
-    }
-  } catch {
-    return void 0;
-  }
-  return void 0;
-}
-function schemaHasProperty(schema, name) {
-  return isRecord6(schema) && isRecord6(schema.properties) && name in schema.properties;
-}
-function looksLikeNamedObject(schema) {
-  return isRecord6(schema) && (schema.type === "object" || isRecord6(schema.properties));
-}
-function looksLikeObjectSchema(schema) {
-  return schema.type === "object" || isRecord6(schema.properties) || Array.isArray(schema.required) || schema.additionalProperties !== void 0 || schema.dependentSchemas !== void 0 || schema.dependentRequired !== void 0;
-}
-function draft04DependentRequired(schema) {
-  if (!isRecord6(schema.dependencies)) return void 0;
-  const mapped = {};
-  for (const [key, value] of Object.entries(schema.dependencies)) {
-    if (Array.isArray(value)) mapped[key] = value;
-  }
-  return Object.keys(mapped).length > 0 ? mapped : void 0;
-}
-function stringList(value) {
-  return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
-}
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-function stableKey(value) {
-  return JSON.stringify(sortKeys(value));
-}
-function withDocumentContext(schema, root) {
-  if (schema === root || !isRecord6(root)) return schema;
-  const wrapped = isRecord6(schema) ? { ...schema } : { allOf: [schema] };
-  if (root.$defs !== void 0 && wrapped.$defs === void 0) wrapped.$defs = root.$defs;
-  if (root.definitions !== void 0 && wrapped.definitions === void 0) wrapped.definitions = root.definitions;
-  if (root.$schema !== void 0 && wrapped.$schema === void 0) wrapped.$schema = root.$schema;
-  if (root.$id !== void 0 && wrapped.$id === void 0) wrapped.$id = root.$id;
-  return wrapped;
-}
-function isValidAgainstDoc(schema, value, dialect, root) {
-  if (root !== void 0 && root !== schema) {
-    const wrapped = isValidAgainst(withDocumentContext(schema, root), value, dialect);
-    if (wrapped !== void 0) return wrapped;
-  }
-  return isValidAgainst(schema, value, dialect);
-}
-function isRecord6(value) {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-function isSchema2(value) {
-  return typeof value === "boolean" || isRecord6(value);
-}
-var ANNOTATION_KEYS = /* @__PURE__ */ new Set([
-  "title",
-  "description",
-  "examples",
-  "default",
-  "$comment",
-  "$schema",
-  "$id",
-  "deprecated",
-  "readOnly",
-  "writeOnly"
-]);
-var UNIVERSAL_SAMPLES = [null, true, false, 0, 1, 0.5, "", "a", "abc", [], [1], {}, { a: "ok" }];
-
 // src/compat/schema.ts
 var MAX_DEPTH = 64;
 var ANNOTATIONS = /* @__PURE__ */ new Set([
@@ -14366,7 +14452,7 @@ var PatternLifter = class {
   }
   object(schema) {
     const value = this.minimal(schema);
-    return isRecord7(value) ? value : {};
+    return isRecord8(value) ? value : {};
   }
   array(schema) {
     const value = this.minimal(schema);
@@ -14374,16 +14460,16 @@ var PatternLifter = class {
   }
   lift(schema, tokens, local) {
     if (tokens.length === 0) return [local];
-    const node = isRecord7(schema) ? flattenSchema(schema) : {};
+    const node = isRecord8(schema) ? flattenSchema(schema) : {};
     const [head, ...rest] = tokens;
-    const child = (value) => isSchema3(value) ? value : true;
+    const child2 = (value) => isSchema3(value) ? value : true;
     const wrap = (values, make) => values.slice(0, 8).flatMap(make).slice(0, 24);
     switch (head) {
       case "properties": {
         const [name, ...tail] = rest;
         if (name === void 0) return [];
         const base = this.object(node);
-        return wrap(this.lift(child(asRecord2(node.properties)[name]), tail, local), (value) => [
+        return wrap(this.lift(child2(asRecord2(node.properties)[name]), tail, local), (value) => [
           { ...base, [name]: value },
           { [name]: value }
         ]);
@@ -14394,7 +14480,7 @@ var PatternLifter = class {
         const key = this.keyFor(pattern, Object.keys(asRecord2(node.properties)));
         if (key === void 0) return [];
         const base = this.object(node);
-        return wrap(this.lift(child(asRecord2(node.patternProperties)[pattern]), tail, local), (value) => [
+        return wrap(this.lift(child2(asRecord2(node.patternProperties)[pattern]), tail, local), (value) => [
           { ...base, [key]: value },
           { [key]: value }
         ]);
@@ -14408,12 +14494,12 @@ var PatternLifter = class {
         );
         if (key === void 0) return [];
         const base = this.object(node);
-        return wrap(this.lift(child(node[head]), rest, local), (value) => [{ ...base, [key]: value }, { [key]: value }]);
+        return wrap(this.lift(child2(node[head]), rest, local), (value) => [{ ...base, [key]: value }, { [key]: value }]);
       }
       case "propertyNames": {
         const base = this.object(node);
         const values = this.propertyValues(node, local);
-        return wrap(this.lift(child(node.propertyNames), rest, local), (name) => {
+        return wrap(this.lift(child2(node.propertyNames), rest, local), (name) => {
           if (typeof name !== "string") return [];
           return values.flatMap((value) => [{ [name]: value }, { ...base, [name]: value }]);
         });
@@ -14424,7 +14510,7 @@ var PatternLifter = class {
         const view = tupleView(node, this.dialect);
         const indexed = head === "prefixItems";
         const index = indexed ? Number(rest[0]) : view.prefix.length;
-        const slot = head === "unevaluatedItems" ? child(node.unevaluatedItems) : indexed ? view.prefix[index] ?? view.rest : view.rest;
+        const slot = head === "unevaluatedItems" ? child2(node.unevaluatedItems) : indexed ? view.prefix[index] ?? view.rest : view.rest;
         const base = this.array(node);
         return wrap(this.lift(slot, indexed ? rest.slice(1) : rest, local), (value) => {
           const filled = [...base];
@@ -14436,7 +14522,7 @@ var PatternLifter = class {
       case "contains": {
         const base = this.array(node);
         const count2 = Math.min(Math.max(effectiveMinContains(node) ?? 1, 1), 16);
-        return wrap(this.lift(child(node.contains), rest, local), (value) => {
+        return wrap(this.lift(child2(node.contains), rest, local), (value) => {
           const items = Array.from({ length: count2 }, () => value);
           return [items, [...items, ...base.slice(count2)]];
         });
@@ -14444,7 +14530,7 @@ var PatternLifter = class {
       case "anyOf":
       case "oneOf":
       case "allOf": {
-        const branches = (asArray(node[head]) ?? [true]).map(child);
+        const branches = (asArray(node[head]) ?? [true]).map(child2);
         const tail = rest.slice(1);
         if (tail.length === 0) return [local];
         return branches.flatMap((branch) => this.lift(branch, tail, local)).slice(0, 24);
@@ -14452,14 +14538,14 @@ var PatternLifter = class {
       case "not":
       case "then":
       case "else":
-        return this.lift(child(node[head]), rest, local);
+        return this.lift(child2(node[head]), rest, local);
       case "dependentSchemas": {
         const [trigger, ...tail] = rest;
         if (trigger === void 0) return [];
-        const triggerValue = this.minimal(child(asRecord2(node.properties)[trigger])) ?? "";
+        const triggerValue = this.minimal(child2(asRecord2(node.properties)[trigger])) ?? "";
         return wrap(
-          this.lift(child(asRecord2(node.dependentSchemas)[trigger]), tail, local),
-          (value) => isRecord7(value) ? [{ ...this.object(node), [trigger]: triggerValue, ...value }] : [value]
+          this.lift(child2(asRecord2(node.dependentSchemas)[trigger]), tail, local),
+          (value) => isRecord8(value) ? [{ ...this.object(node), [trigger]: triggerValue, ...value }] : [value]
         );
       }
       default:
@@ -14691,7 +14777,7 @@ function compareObject(baseline, candidate, path, ctx) {
   const newRequired = new Set(asStringArray(candidate.required));
   const names = /* @__PURE__ */ new Set([...Object.keys(oldProps), ...Object.keys(newProps), ...oldRequired, ...newRequired]);
   for (const name of names) {
-    const child = `${path}/properties/${escapePointer2(name)}`;
+    const child2 = `${path}/properties/${escapePointer2(name)}`;
     const inOld = name in oldProps || oldRequired.has(name);
     const inNew = name in newProps || newRequired.has(name);
     if (inOld && !inNew) {
@@ -14701,24 +14787,24 @@ function compareObject(baseline, candidate, path, ctx) {
           ctx,
           closed || oldRequired.has(name) ? "breaking" : "review",
           "PROPERTY_REMOVED",
-          child,
+          child2,
           closed ? `Property "${name}" was removed and additionalProperties is false, so callers that still send it are rejected.` : `Property "${name}" was removed. Callers may still send it.`
         );
       } else if (oldRequired.has(name)) {
-        push(ctx, "breaking", "OUTPUT_REQUIRED_REMOVED", child, `Output no longer guarantees required field "${name}".`);
+        push(ctx, "breaking", "OUTPUT_REQUIRED_REMOVED", child2, `Output no longer guarantees required field "${name}".`);
       } else {
-        push(ctx, "review", "OUTPUT_PROPERTY_REMOVED", child, `Optional output field "${name}" was removed.`);
+        push(ctx, "review", "OUTPUT_PROPERTY_REMOVED", child2, `Optional output field "${name}" was removed.`);
       }
       continue;
     }
     if (!inOld && inNew) {
       if (ctx.direction === "input" && newRequired.has(name)) {
-        if (baselineAllowsOmitting(ctx, child, name)) {
+        if (baselineAllowsOmitting(ctx, child2, name)) {
           push(
             ctx,
             "breaking",
             "REQUIRED_ADDED",
-            child,
+            child2,
             `Property "${name}" is now required. Callers that omit it will fail.`,
             `Keep "${name}" optional, or ship a new tool name.`
           );
@@ -14728,7 +14814,7 @@ function compareObject(baseline, candidate, path, ctx) {
           ctx,
           "breaking",
           "PROPERTY_NOW_REJECTED",
-          child,
+          child2,
           `Optional property "${name}" is now rejected. Callers that still send it will fail.`
         );
       } else {
@@ -14736,26 +14822,26 @@ function compareObject(baseline, candidate, path, ctx) {
           ctx,
           "compatible",
           ctx.direction === "input" ? "OPTIONAL_PROPERTY_ADDED" : "OUTPUT_PROPERTY_ADDED",
-          child,
+          child2,
           `Property "${name}" was added.`
         );
       }
       continue;
     }
     if (ctx.direction === "input" && !oldRequired.has(name) && newRequired.has(name)) {
-      if (baselineAllowsOmitting(ctx, child, name)) {
+      if (baselineAllowsOmitting(ctx, child2, name)) {
         push(
           ctx,
           "breaking",
           "REQUIRED_ADDED",
-          child,
+          child2,
           `Property "${name}" changed from optional to required.`,
           `Keep "${name}" optional, or ship a new tool name.`
         );
       }
     }
     if (ctx.direction === "input" && oldRequired.has(name) && !newRequired.has(name)) {
-      push(ctx, "compatible", "REQUIRED_REMOVED", child, `Property "${name}" is now optional.`);
+      push(ctx, "compatible", "REQUIRED_REMOVED", child2, `Property "${name}" is now optional.`);
     }
     if (ctx.direction === "output" && oldRequired.has(name) && !newRequired.has(name)) {
       push(ctx, "breaking", "OUTPUT_REQUIRED_WEAKENED", `${path}/required`, `Output field "${name}" is no longer required.`);
@@ -14764,7 +14850,7 @@ function compareObject(baseline, candidate, path, ctx) {
       push(ctx, "compatible", "OUTPUT_REQUIRED_ADDED", `${path}/required`, `Output field "${name}" is now required.`);
     }
     if (oldProps[name] !== void 0 || newProps[name] !== void 0) {
-      walk(oldProps[name] ?? true, newProps[name] ?? true, child, ctx);
+      walk(oldProps[name] ?? true, newProps[name] ?? true, child2, ctx);
     }
   }
   compareAdditionalProperties(baseline, candidate, path, ctx);
@@ -14929,9 +15015,9 @@ function compareDependentSchemas(baseline, candidate, path, ctx) {
   if (Object.keys(oldDeps).length === 0 && Object.keys(newDeps).length === 0) return;
   const keys = /* @__PURE__ */ new Set([...Object.keys(oldDeps), ...Object.keys(newDeps)]);
   for (const key of keys) {
-    const child = `${path}/dependentSchemas/${escapePointer2(key)}`;
+    const child2 = `${path}/dependentSchemas/${escapePointer2(key)}`;
     if (!(key in oldDeps) && key in newDeps) {
-      push(ctx, narrowingSeverity(ctx), "DEPENDENT_SCHEMA_ADDED", child, `Candidate adds dependentSchemas for "${key}".`);
+      push(ctx, narrowingSeverity(ctx), "DEPENDENT_SCHEMA_ADDED", child2, `Candidate adds dependentSchemas for "${key}".`);
       continue;
     }
     if (key in oldDeps && !(key in newDeps)) {
@@ -14939,12 +15025,12 @@ function compareDependentSchemas(baseline, candidate, path, ctx) {
         ctx,
         ctx.direction === "input" ? "compatible" : "review",
         "DEPENDENT_SCHEMA_REMOVED",
-        child,
+        child2,
         `Candidate removes dependentSchemas for "${key}".`
       );
       continue;
     }
-    walk(oldDeps[key] ?? true, newDeps[key] ?? true, child, ctx);
+    walk(oldDeps[key] ?? true, newDeps[key] ?? true, child2, ctx);
   }
 }
 function comparePatternProperties(baseline, candidate, path, ctx) {
@@ -14953,9 +15039,9 @@ function comparePatternProperties(baseline, candidate, path, ctx) {
   if (Object.keys(oldProps).length === 0 && Object.keys(newProps).length === 0) return;
   const keys = /* @__PURE__ */ new Set([...Object.keys(oldProps), ...Object.keys(newProps)]);
   for (const pattern of keys) {
-    const child = `${path}/patternProperties/${escapePointer2(pattern)}`;
+    const child2 = `${path}/patternProperties/${escapePointer2(pattern)}`;
     if (!(pattern in oldProps) && pattern in newProps) {
-      push(ctx, narrowingSeverity(ctx), "PATTERN_PROPERTIES_ADDED", child, `Candidate adds patternProperties "${pattern}".`);
+      push(ctx, narrowingSeverity(ctx), "PATTERN_PROPERTIES_ADDED", child2, `Candidate adds patternProperties "${pattern}".`);
       continue;
     }
     if (pattern in oldProps && !(pattern in newProps)) {
@@ -14965,7 +15051,7 @@ function comparePatternProperties(baseline, candidate, path, ctx) {
           ctx,
           "breaking",
           "PATTERN_PROPERTIES_REMOVED",
-          child,
+          child2,
           `patternProperties "${pattern}" was removed and extra keys are closed, so previously accepted matching keys are rejected.`
         );
       } else {
@@ -14973,13 +15059,13 @@ function comparePatternProperties(baseline, candidate, path, ctx) {
           ctx,
           ctx.direction === "input" ? "compatible" : "review",
           "PATTERN_PROPERTIES_REMOVED",
-          child,
+          child2,
           `Candidate removes patternProperties "${pattern}".`
         );
       }
       continue;
     }
-    walk(oldProps[pattern] ?? true, newProps[pattern] ?? true, child, ctx);
+    walk(oldProps[pattern] ?? true, newProps[pattern] ?? true, child2, ctx);
   }
 }
 function compareComposition(baseline, candidate, path, ctx) {
@@ -15186,16 +15272,16 @@ function compareOneOf(baseline, candidate, path, ctx) {
   }
 }
 function oneOfPatternsMayOverlap(baseline, candidate) {
-  const before = new Set((asArray(baseline.oneOf) ?? []).map((branch) => isRecord7(branch) ? branch.pattern : void 0));
+  const before = new Set((asArray(baseline.oneOf) ?? []).map((branch) => isRecord8(branch) ? branch.pattern : void 0));
   const branches = (asArray(candidate.oneOf) ?? []).filter(isSchema3);
   return branches.some(
-    (branch, index) => isRecord7(branch) && typeof branch.pattern === "string" && !before.has(branch.pattern) && !patternDisjointFromSiblings(branch.pattern, branches, index)
+    (branch, index) => isRecord8(branch) && typeof branch.pattern === "string" && !before.has(branch.pattern) && !patternDisjointFromSiblings(branch.pattern, branches, index)
   );
 }
 function patternDisjointFromSiblings(pattern, branches, index) {
   return branches.every((sibling, other) => {
     if (other === index || sibling === false) return true;
-    if (!isRecord7(sibling)) return false;
+    if (!isRecord8(sibling)) return false;
     const types = typeSet2(sibling.type);
     if (types && !types.has("string")) return true;
     const values = valueSet(sibling);
@@ -15206,7 +15292,7 @@ function patternDisjointFromSiblings(pattern, branches, index) {
 function guardOneOfPatternWidening(ctx, mark, branches, path) {
   branches.forEach((branch, index) => {
     const widened = ctx.findings.slice(mark).find((finding) => finding.path === `${path}/${index}` && finding.code === "PATTERN_WIDENED" && finding.severity === "compatible");
-    if (!widened || !isRecord7(branch) || typeof branch.pattern !== "string") return;
+    if (!widened || !isRecord8(branch) || typeof branch.pattern !== "string") return;
     const pattern = branch.pattern;
     if (patternDisjointFromSiblings(pattern, branches, index)) return;
     widened.severity = "review";
@@ -15245,7 +15331,10 @@ function proveContainment(ctx) {
     direction: ctx.direction,
     dialect: ctx.baselineDialect
   });
-  if (witness === void 0) return;
+  if (witness === void 0) {
+    if (!alreadyBreaking) reportNestedBreak(ctx);
+    return;
+  }
   const certified = ctx.direction === "input" ? certifyRoot(ctx, witness, "input") : certifyRoot(ctx, witness, "output") || certifyRoot(ctx, witness, "output", "output-rejected");
   if (!certified) return;
   if (alreadyBreaking) return;
@@ -15257,6 +15346,21 @@ function proveContainment(ctx) {
   const newValid = isValidAgainst(ctx.rawCandidate, witness, ctx.candidateDialect);
   if (newValid === true && oldValid === false) {
     push(ctx, "breaking", "OUTPUT_GUARANTEE_WEAKENED", ctx.rootPath, "A certified witness is produced under the candidate output schema and rejected by the baseline reader schema.");
+  }
+}
+function reportNestedBreak(ctx) {
+  for (const finding of ctx.findings) {
+    if (finding.severity !== "review" || finding.tool !== ctx.tool) continue;
+    if (nestedCertifiedWitness(ctx, finding) === void 0) continue;
+    const input = ctx.direction === "input";
+    push(
+      ctx,
+      "breaking",
+      input ? "SCHEMA_CONTRAVENTION" : "OUTPUT_GUARANTEE_WEAKENED",
+      finding.path,
+      input ? "A certified witness is accepted by the baseline input schema and rejected by the candidate." : "A certified witness is produced under the candidate output schema and rejected by the baseline reader schema."
+    );
+    return;
   }
 }
 function annotateFindings(findings, start, ctx) {
@@ -15309,7 +15413,7 @@ function annotateFindings(findings, start, ctx) {
     finding.witnessDirection = direction;
     let certified = witness !== void 0 && (direction === "input-rejected" ? certifyRoot(ctx, witness, "input") : direction === "output-rejected" ? certifyRoot(ctx, witness, "output", "output-rejected") : certifyRoot(ctx, witness, "output"));
     if (!certified && finding.severity === "breaking" && direction !== "output-rejected") {
-      const found = searchCertifiedWitness(ctx);
+      const found = searchCertifiedWitness(ctx) ?? nestedCertifiedWitness(ctx, finding);
       if (found !== void 0) {
         finding.witness = found;
         certified = true;
@@ -15324,6 +15428,7 @@ function annotateFindings(findings, start, ctx) {
 }
 function claimsRejectedValue(finding, ctx) {
   if (finding.code === "MCP_HEADER_CHANGED") return false;
+  if (finding.code === "SCHEMA_NOW_REJECTS_ALL" && ctx.direction === "output") return false;
   if (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate)) return true;
   return validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect);
 }
@@ -15337,31 +15442,42 @@ function downgradeUnproven(finding, ctx) {
 }
 function searchCertifiedWitness(ctx) {
   if (ctx.searched) return ctx.searched.witness;
-  const input = ctx.direction === "input";
-  const source = createValidator(
-    input ? ctx.rawBaseline : ctx.rawCandidate,
-    input ? ctx.baselineDialect : ctx.candidateDialect
-  );
-  const other = createValidator(
-    input ? ctx.rawCandidate : ctx.rawBaseline,
-    input ? ctx.candidateDialect : ctx.baselineDialect
-  );
-  let witness;
-  if (source.ok && other.ok) {
-    const seeds = [
-      ...generateCandidatesFromSchema(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }),
-      ...generateCandidatesFromSchema(ctx.rawCandidate, { dialect: ctx.candidateDialect, rootSchema: ctx.rawCandidate })
-    ];
-    const found = searchWitness(
-      seeds,
-      (value) => source.validate(value) && !other.validate(value),
-      (value) => source.validate(value),
-      { vocabulary: searchVocabulary([ctx.rawBaseline, ctx.rawCandidate]) }
-    );
-    if (found !== void 0 && certifyRoot(ctx, found, ctx.direction)) witness = found;
-  }
+  const found = searchPair(ctx, ctx.rawBaseline, ctx.rawCandidate);
+  const witness = found !== void 0 && certifyRoot(ctx, found, ctx.direction) ? found : void 0;
   ctx.searched = { witness };
   return witness;
+}
+function searchPair(ctx, baseline, candidate) {
+  const input = ctx.direction === "input";
+  const source = createValidator(input ? baseline : candidate, input ? ctx.baselineDialect : ctx.candidateDialect);
+  const other = createValidator(input ? candidate : baseline, input ? ctx.candidateDialect : ctx.baselineDialect);
+  if (!source.ok || !other.ok) return void 0;
+  const seeds = [
+    ...generateCandidatesFromSchema(baseline, { dialect: ctx.baselineDialect, rootSchema: baseline }),
+    ...generateCandidatesFromSchema(candidate, { dialect: ctx.candidateDialect, rootSchema: candidate })
+  ];
+  return searchWitness(
+    seeds,
+    (value) => source.validate(value) && !other.validate(value),
+    (value) => source.validate(value),
+    { vocabulary: searchVocabulary([baseline, candidate]) }
+  );
+}
+function nestedCertifiedWitness(ctx, finding) {
+  const input = ctx.direction === "input";
+  const path = relativePath(finding.path, ctx.rootPath);
+  for (const node of nodesAlong(ctx.rawBaseline, ctx.rawCandidate, path)) {
+    const local = searchPair(ctx, node.baseline, node.candidate);
+    if (local === void 0) continue;
+    const witness = placeAt(
+      input ? ctx.rawBaseline : ctx.rawCandidate,
+      node.steps,
+      local,
+      input ? ctx.baselineDialect : ctx.candidateDialect
+    );
+    if (certifyRoot(ctx, witness, ctx.direction)) return witness;
+  }
+  return void 0;
 }
 function certifyRoot(ctx, witness, direction, mode) {
   return certifyWitness(
@@ -15395,13 +15511,13 @@ function baselineAllowsOmitting(ctx, path, name) {
     maxSamples: 32
   });
   for (const sample of samples) {
-    if (!isRecord7(sample)) continue;
+    if (!isRecord8(sample)) continue;
     const next = { ...sample };
     delete next[name];
     if (isValidAgainst(ctx.rawBaseline, next, ctx.baselineDialect) === true) return true;
   }
   const minimal = generateMinimalValid(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline });
-  if (isRecord7(minimal)) {
+  if (isRecord8(minimal)) {
     const next = { ...minimal };
     delete next[name];
     if (isValidAgainst(ctx.rawBaseline, next, ctx.baselineDialect) === true) return true;
@@ -15410,20 +15526,20 @@ function baselineAllowsOmitting(ctx, path, name) {
 }
 function patternRemovedWitness(ctx, path) {
   const pattern = path.split("/").slice(-1)[0]?.replaceAll("~1", "/").replaceAll("~0", "~");
-  if (!pattern || !isRecord7(ctx.rawBaseline)) return void 0;
-  const oldPatterns = isRecord7(ctx.rawBaseline.patternProperties) ? ctx.rawBaseline.patternProperties : {};
-  const newPatterns = isRecord7(ctx.rawCandidate) && isRecord7(ctx.rawCandidate.patternProperties) ? ctx.rawCandidate.patternProperties : {};
+  if (!pattern || !isRecord8(ctx.rawBaseline)) return void 0;
+  const oldPatterns = isRecord8(ctx.rawBaseline.patternProperties) ? ctx.rawBaseline.patternProperties : {};
+  const newPatterns = isRecord8(ctx.rawCandidate) && isRecord8(ctx.rawCandidate.patternProperties) ? ctx.rawCandidate.patternProperties : {};
   const remaining = Object.keys(newPatterns);
   const names = [
-    ...Object.keys(isRecord7(ctx.rawBaseline.properties) ? ctx.rawBaseline.properties : {}),
-    ...isRecord7(ctx.rawCandidate) && isRecord7(ctx.rawCandidate.properties) ? Object.keys(ctx.rawCandidate.properties) : []
+    ...Object.keys(isRecord8(ctx.rawBaseline.properties) ? ctx.rawBaseline.properties : {}),
+    ...isRecord8(ctx.rawCandidate) && isRecord8(ctx.rawCandidate.properties) ? Object.keys(ctx.rawCandidate.properties) : []
   ];
   const key = synthesizePatternKey(pattern, remaining, names);
   if (!key) return void 0;
-  const child = isSchema3(oldPatterns[pattern]) ? oldPatterns[pattern] : true;
-  const value = generateMinimalValid(child, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }) ?? "x";
+  const child2 = isSchema3(oldPatterns[pattern]) ? oldPatterns[pattern] : true;
+  const value = generateMinimalValid(child2, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }) ?? "x";
   const minimal = generateMinimalValid(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline });
-  const witness = { ...isRecord7(minimal) ? minimal : {}, [key]: value };
+  const witness = { ...isRecord8(minimal) ? minimal : {}, [key]: value };
   return witness;
 }
 function pickCertifiedWitness(ctx, local, lifted) {
@@ -15468,7 +15584,7 @@ function targetedWitnessFor(finding, ctx) {
       maxSamples: 32
     });
     for (const sample of samples) {
-      if (!isRecord7(sample) || !omittedName) continue;
+      if (!isRecord8(sample) || !omittedName) continue;
       const next = { ...sample };
       delete next[omittedName];
       if (certifyRoot(ctx, next, "output")) return next;
@@ -15516,23 +15632,23 @@ function omitFindingProperty(schema, path, ctx, omittedOverride) {
   const repaired = repairOmittedObject(schema, lifted, ctx, omittedName);
   if (repaired !== void 0) return repaired;
   const minimal = generateMinimalValid(schema, { dialect, rootSchema: schema });
-  if (!isRecord7(minimal) && !isRecord7(lifted)) return void 0;
-  if (!omittedName || !isRecord7(minimal)) return isRecord7(lifted) || Array.isArray(lifted) ? lifted : void 0;
+  if (!isRecord8(minimal) && !isRecord8(lifted)) return void 0;
+  if (!omittedName || !isRecord8(minimal)) return isRecord8(lifted) || Array.isArray(lifted) ? lifted : void 0;
   const next = { ...minimal };
   delete next[omittedName];
   return repairOmittedObject(schema, next, ctx, omittedName) ?? next;
 }
 function repairOmittedObject(schema, value, ctx, omittedName) {
-  if (!isRecord7(schema) || !isRecord7(value)) return isRecord7(value) || Array.isArray(value) ? value : void 0;
+  if (!isRecord8(schema) || !isRecord8(value)) return isRecord8(value) || Array.isArray(value) ? value : void 0;
   const dialect = ctx.direction === "output" ? ctx.candidateDialect : ctx.baselineDialect;
   if (isValidAgainst(schema, value, dialect) === true) return value;
   const next = { ...value };
-  const properties = isRecord7(schema.properties) ? schema.properties : {};
+  const properties = isRecord8(schema.properties) ? schema.properties : {};
   const minProperties = typeof schema.minProperties === "number" ? schema.minProperties : 0;
-  for (const [name, child] of Object.entries(properties)) {
+  for (const [name, child2] of Object.entries(properties)) {
     if (name === omittedName || name in next) continue;
     if (Object.keys(next).length >= Math.max(minProperties, 1) && isValidAgainst(schema, next, dialect) === true) break;
-    const filled = generateMinimalValid(isSchema3(child) ? child : true, { dialect, rootSchema: schema });
+    const filled = generateMinimalValid(isSchema3(child2) ? child2 : true, { dialect, rootSchema: schema });
     next[name] = filled ?? "a";
     if (isValidAgainst(schema, next, dialect) === true) return next;
   }
@@ -15553,7 +15669,7 @@ function includeRemovedProperty(schema, path, ctx) {
     if (lifted2 !== void 0 && certifyRoot(ctx, lifted2, "input")) {
       return lifted2;
     }
-    if (isRecord7(minimal)) {
+    if (isRecord8(minimal)) {
       const next = { ...minimal, [name]: value2 };
       if (certifyRoot(ctx, next, "input")) return next;
     }
@@ -15561,31 +15677,31 @@ function includeRemovedProperty(schema, path, ctx) {
   const value = synthesized ?? "";
   const lifted = liftWitness(schema, schema, relative2, value, ctx.baselineDialect);
   if (lifted !== void 0) return lifted;
-  if (!isRecord7(minimal)) return void 0;
+  if (!isRecord8(minimal)) return void 0;
   return { ...minimal, [name]: value };
 }
 function nestedPropertySchema(schema, relativePathValue) {
   const parts = relativePathValue.split("/").filter((part) => part.length > 0);
   const propIndex = parts.lastIndexOf("properties");
-  if (propIndex < 0 || !parts[propIndex + 1] || !isRecord7(schema)) return void 0;
+  if (propIndex < 0 || !parts[propIndex + 1] || !isRecord8(schema)) return void 0;
   let current = schema;
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     if (part === "properties") {
       const name = parts[index + 1];
-      if (!name || !isRecord7(current) || !isRecord7(current.properties)) return void 0;
+      if (!name || !isRecord8(current) || !isRecord8(current.properties)) return void 0;
       current = current.properties[name];
       index += 1;
       continue;
     }
-    if (!isRecord7(current) || part === void 0 || !(part in current)) return isSchema3(current) ? current : void 0;
+    if (!isRecord8(current) || part === void 0 || !(part in current)) return isSchema3(current) ? current : void 0;
     current = current[part];
   }
   return isSchema3(current) ? current : void 0;
 }
 function witnessDirection(ctx, finding) {
   if (ctx.direction === "input") return "input-rejected";
-  if (finding.code === "OUTPUT_SCHEMA_REMOVED" || finding.code === "SCHEMA_NOW_ACCEPTS_VALUES") {
+  if (finding.code === "OUTPUT_SCHEMA_REMOVED") {
     return "output-rejected";
   }
   return "output-violated";
@@ -15666,7 +15782,7 @@ function mergeResolved(target, siblings) {
   const assertionKeys = siblingKeys.filter((key) => !ANNOTATIONS.has(key) && key !== "$defs" && key !== "definitions");
   if (target === true) return { ...siblings };
   if (target === false) return false;
-  if (!isRecord7(target)) return { allOf: [target, siblings] };
+  if (!isRecord8(target)) return { allOf: [target, siblings] };
   if (assertionKeys.length === 0) return { ...target, ...siblings };
   const merged = { ...target };
   let conflict = false;
@@ -15687,7 +15803,7 @@ function mergeResolved(target, siblings) {
 function inlineChildren(schema, root, stack, path, issues, depth) {
   const next = { ...schema };
   for (const key of ["properties", "patternProperties", "dependentSchemas"]) {
-    if (!isRecord7(next[key])) continue;
+    if (!isRecord8(next[key])) continue;
     const group = asRecord2(next[key]);
     const inlined = {};
     for (const [name, value] of Object.entries(group)) {
@@ -15696,7 +15812,7 @@ function inlineChildren(schema, root, stack, path, issues, depth) {
     next[key] = inlined;
   }
   for (const key of ["$defs", "definitions"]) {
-    if (!isRecord7(next[key])) continue;
+    if (!isRecord8(next[key])) continue;
     const defs = asRecord2(next[key]);
     const inlinedDefs = {};
     for (const [name, value] of Object.entries(defs)) {
@@ -15768,21 +15884,21 @@ function resolvePointer(root, ref) {
       current = current[index];
       continue;
     }
-    if (!isRecord7(current) || !(token in current)) return void 0;
+    if (!isRecord8(current) || !(token in current)) return void 0;
     current = current[token];
   }
   return isSchema3(current) ? current : void 0;
 }
 function findAnchor2(schema, anchor, seen = /* @__PURE__ */ new WeakSet()) {
-  if (!isRecord7(schema) || seen.has(schema)) return void 0;
+  if (!isRecord8(schema) || seen.has(schema)) return void 0;
   seen.add(schema);
   if (schema.$anchor === anchor || schema.$dynamicAnchor === anchor) return schema;
   for (const key of ["$defs", "definitions", "properties", "patternProperties", "dependentSchemas"]) {
     const group = schema[key];
-    if (!isRecord7(group)) continue;
-    for (const child of Object.values(group)) {
-      if (!isSchema3(child)) continue;
-      const found = findAnchor2(child, anchor, seen);
+    if (!isRecord8(group)) continue;
+    for (const child2 of Object.values(group)) {
+      if (!isSchema3(child2)) continue;
+      const found = findAnchor2(child2, anchor, seen);
       if (found) return found;
     }
   }
@@ -15878,7 +15994,7 @@ function visitSchema(schema, visit) {
   }
 }
 function flattenSchema(schema) {
-  if (!isRecord7(schema)) return schema;
+  if (!isRecord8(schema)) return schema;
   let current = { ...schema };
   current = normalizeConstEnum(current);
   if (Array.isArray(current.allOf) && current.allOf.length > 0) {
@@ -15895,9 +16011,9 @@ function mergeAllOfBranches(schema) {
   for (const branch of schema.allOf) {
     if (branch === true) continue;
     if (branch === false) return { not: true };
-    if (!isRecord7(branch)) return void 0;
+    if (!isRecord8(branch)) return void 0;
     const flat = flattenSchema(branch);
-    if (!isRecord7(flat)) return void 0;
+    if (!isRecord8(flat)) return void 0;
     for (const [key, value] of Object.entries(flat)) {
       if (ANNOTATIONS.has(key) || key === "$defs" || key === "definitions") {
         merged[key] = value;
@@ -15923,17 +16039,17 @@ function mergeKeyword(key, existing, incoming) {
   if (key === "required" && Array.isArray(existing) && Array.isArray(incoming)) {
     return { ok: true, value: [.../* @__PURE__ */ new Set([...asStringArray(existing), ...asStringArray(incoming)])] };
   }
-  if ((key === "properties" || key === "patternProperties") && isRecord7(existing) && isRecord7(incoming)) {
+  if ((key === "properties" || key === "patternProperties") && isRecord8(existing) && isRecord8(incoming)) {
     return { ok: true, value: mergeSchemaMaps(existing, incoming) };
   }
-  if (key === "dependentRequired" && isRecord7(existing) && isRecord7(incoming)) {
+  if (key === "dependentRequired" && isRecord8(existing) && isRecord8(incoming)) {
     const merged = {};
     for (const name of /* @__PURE__ */ new Set([...Object.keys(existing), ...Object.keys(incoming)])) {
       merged[name] = [.../* @__PURE__ */ new Set([...asStringArray(existing[name]), ...asStringArray(incoming[name])])];
     }
     return { ok: true, value: merged };
   }
-  if (key === "dependentSchemas" && isRecord7(existing) && isRecord7(incoming)) {
+  if (key === "dependentSchemas" && isRecord8(existing) && isRecord8(incoming)) {
     const merged = { ...existing };
     for (const [name, value] of Object.entries(incoming)) {
       merged[name] = name in merged ? { allOf: [merged[name], value] } : value;
@@ -16033,15 +16149,15 @@ function generateCounterexamplePool(schema, dialect) {
   if (minimal !== void 0) push2(minimal);
   const counter = generateCounterexample(schema, schema, { dialect, maxSamples: 24 });
   if (counter !== void 0) push2(counter);
-  if (isRecord7(schema) && Array.isArray(schema.enum)) {
+  if (isRecord8(schema) && Array.isArray(schema.enum)) {
     for (const value of schema.enum) push2(value);
   }
-  if (isRecord7(schema) && Array.isArray(schema.anyOf)) {
+  if (isRecord8(schema) && Array.isArray(schema.anyOf)) {
     for (const branch of schema.anyOf) {
       if (isSchema3(branch)) samples.push(...generateCounterexamplePool(branch, dialect));
     }
   }
-  if (isRecord7(schema) && Array.isArray(schema.oneOf)) {
+  if (isRecord8(schema) && Array.isArray(schema.oneOf)) {
     for (const branch of schema.oneOf) {
       if (isSchema3(branch)) samples.push(...generateCounterexamplePool(branch, dialect));
     }
@@ -16080,7 +16196,7 @@ function oneOfOverlapWitness2(baseline, candidate, ctx) {
 }
 function branchPatternSamples(from, to, key) {
   const patterns = (schema) => (asArray(schema[key]) ?? []).flatMap(
-    (branch) => isRecord7(branch) && typeof branch.pattern === "string" ? [branch.pattern] : []
+    (branch) => isRecord8(branch) && typeof branch.pattern === "string" ? [branch.pattern] : []
   );
   const before = patterns(from);
   const after = patterns(to);
@@ -16095,7 +16211,7 @@ function branchPatternSamples(from, to, key) {
 }
 function oneOfPatternIntersections(baseline, candidate) {
   const patterns = (schema) => (asArray(schema.oneOf) ?? []).map(
-    (branch) => isRecord7(branch) && typeof branch.pattern === "string" ? branch.pattern : void 0
+    (branch) => isRecord8(branch) && typeof branch.pattern === "string" ? branch.pattern : void 0
   );
   const before = new Set(patterns(baseline));
   const after = patterns(candidate);
@@ -16133,7 +16249,7 @@ function hasObjectKeywords2(schema) {
   return "properties" in schema || "required" in schema || "additionalProperties" in schema || "unevaluatedProperties" in schema || "patternProperties" in schema || "minProperties" in schema || "maxProperties" in schema;
 }
 function draft04DependentRequired2(schema) {
-  if (!isRecord7(schema.dependencies)) return void 0;
+  if (!isRecord8(schema.dependencies)) return void 0;
   const mapped = {};
   for (const [key, value] of Object.entries(schema.dependencies)) {
     if (Array.isArray(value)) mapped[key] = asStringArray(value);
@@ -16202,11 +16318,11 @@ function arrayContainsDisjointFromItems(schema) {
   if (minContains <= 0) return false;
   const items = schema.items ?? true;
   const contains2 = schema.contains;
-  if (isRecord7(contains2) && "const" in contains2) {
+  if (isRecord8(contains2) && "const" in contains2) {
     return isValidAgainst(items, contains2.const, detectDialect(schema)) === false;
   }
-  const itemTypes = typeSet2(isRecord7(items) ? items.type : void 0);
-  const containsTypes = typeSet2(isRecord7(contains2) ? contains2.type : void 0);
+  const itemTypes = typeSet2(isRecord8(items) ? items.type : void 0);
+  const containsTypes = typeSet2(isRecord8(contains2) ? contains2.type : void 0);
   if (!itemTypes || !containsTypes) return false;
   return [...containsTypes].every((type) => !covers(itemTypes, type) && !(type === "number" && itemTypes.has("integer")));
 }
@@ -16238,22 +16354,22 @@ function asStringArray(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 function asStringListMap(value) {
-  if (!isRecord7(value)) return void 0;
+  if (!isRecord8(value)) return void 0;
   const mapped = {};
   for (const [key, entry2] of Object.entries(value)) mapped[key] = asStringArray(entry2);
   return mapped;
 }
-function isRecord7(value) {
+function isRecord8(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 function isObjectSchema(value) {
-  return isRecord7(value);
+  return isRecord8(value);
 }
 function isSchema3(value) {
-  return typeof value === "boolean" || isRecord7(value);
+  return typeof value === "boolean" || isRecord8(value);
 }
 function isUsableSchema(value) {
-  return typeof value === "boolean" || isRecord7(value);
+  return typeof value === "boolean" || isRecord8(value);
 }
 function sameJson2(a, b) {
   return canonicalKey(a) === canonicalKey(b);
@@ -16584,13 +16700,13 @@ function collect(value, collector, depth) {
   }
   let found = 0;
   for (const key of TRANSCRIPT_CONTAINERS) {
-    const child = own(value, key);
-    if (Array.isArray(child) || isPlainObject(child)) found += collect(child, collector, depth + 1);
+    const child2 = own(value, key);
+    if (Array.isArray(child2) || isPlainObject(child2)) found += collect(child2, collector, depth + 1);
   }
   for (const key of LOG_WRAPPERS) {
     const raw = own(value, key);
-    const child = typeof raw === "string" ? parseJsonContainer(raw.trim()) : raw;
-    if (Array.isArray(child) || isPlainObject(child)) found += collect(child, collector, depth + 1);
+    const child2 = typeof raw === "string" ? parseJsonContainer(raw.trim()) : raw;
+    if (Array.isArray(child2) || isPlainObject(child2)) found += collect(child2, collector, depth + 1);
   }
   return found;
 }
@@ -17054,7 +17170,7 @@ function isHostId(value) {
 
 // src/client-config.ts
 import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
-import { basename, dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
+import { basename, dirname as dirname2, join as join2, resolve as resolve2, sep } from "node:path";
 import { homedir } from "node:os";
 var PROJECT_CONFIG_FILES = [".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"];
 var MAX_CONFIG_BYTES = 1048576;
@@ -17074,12 +17190,12 @@ function loadClientConfig(path) {
     if (error instanceof ClientConfigError) throw error;
     throw new ClientConfigError(`Cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (!isRecord8(parsed)) throw new ClientConfigError(`${path} is not a JSON object.`);
+  if (!isRecord9(parsed)) throw new ClientConfigError(`${path} is not a JSON object.`);
   const block = parsed.mcpServers ?? parsed.servers;
-  if (block !== void 0 && !isRecord8(block)) throw new ClientConfigError(`${path}: the server list is not an object.`);
+  if (block !== void 0 && !isRecord9(block)) throw new ClientConfigError(`${path}: the server list is not an object.`);
   const servers = [];
   for (const [name, raw] of Object.entries(block ?? {})) {
-    if (isRecord8(raw) && raw.disabled === true) continue;
+    if (isRecord9(raw) && raw.disabled === true) continue;
     servers.push(readServer(path, name, raw));
   }
   const folder = dirname2(absolute);
@@ -17090,7 +17206,7 @@ function readServer(path, name, raw) {
   const fail3 = (why) => {
     throw new ClientConfigError(`${path}: server "${name}" ${why}.`);
   };
-  if (!isRecord8(raw)) return fail3("is not an object");
+  if (!isRecord9(raw)) return fail3("is not an object");
   const server = { name };
   if (typeof raw.url === "string") server.url = raw.url;
   if (typeof raw.command === "string") server.command = raw.command;
@@ -17103,17 +17219,22 @@ function readServer(path, name, raw) {
   for (const key of ["env", "headers"]) {
     const map = raw[key];
     if (map === void 0) continue;
-    if (!isRecord8(map) || !Object.values(map).every((value) => typeof value === "string")) {
+    if (!isRecord9(map) || !Object.values(map).every((value) => value === null || ["string", "number"].includes(typeof value))) {
       return fail3(`has ${key} values that are not strings`);
     }
-    server[key] = { ...map };
+    server[key] = Object.fromEntries(
+      Object.entries(map).flatMap(([name2, value]) => value === null ? [] : [[name2, String(value)]])
+    );
   }
+  if (raw.envFile !== void 0) server.unsupported = "uses envFile, which is not supported; list the variables in env";
   return server;
 }
 function expandVariables(text, env, projectDir, onValue) {
   return text.replace(VARIABLE, (match, body) => {
     if (body === "workspaceFolder") return projectDir;
     if (body === "userHome") return homedir();
+    if (body === "workspaceFolderBasename") return basename(projectDir);
+    if (body === "pathSeparator" || body === "/") return sep;
     const split = body.indexOf(":-");
     const fallback = split === -1 ? void 0 : body.slice(split + 2);
     let name = split === -1 ? body : body.slice(0, split);
@@ -17135,7 +17256,7 @@ function stripJsonComments(text) {
   const uncommented = text.replace(token, (part) => part.startsWith('"') ? part : "");
   return uncommented.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (part) => part.startsWith('"') ? part : "");
 }
-function isRecord8(value) {
+function isRecord9(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -18034,10 +18155,11 @@ var NETWORK_ENV = [
   "SSL_CERT_FILE"
 ];
 var MIN_SECRET_LENGTH = 6;
+var SECRET_NAME = /(key|token|secret|password|passwd|auth|credential|cookie)/i;
 var McpLockError = class extends Error {
 };
 async function captureServers(config, servers, options) {
-  const run = { captured: {}, failed: {} };
+  const run = { captured: byName(), failed: byName() };
   const queue = [...servers];
   const worker = async () => {
     for (let server = queue.shift(); server; server = queue.shift()) {
@@ -18053,11 +18175,22 @@ async function captureServers(config, servers, options) {
   return run;
 }
 async function captureServer(config, server, options, secrets) {
+  if (server.unsupported) throw new McpLockError(`The config entry ${server.unsupported}.`);
   const env = options.env ?? process.env;
   const expand = (text2) => expandVariables(text2, env, config.projectDir, (value) => {
     if (value.length >= MIN_SECRET_LENGTH) secrets.add(value);
   });
   const expandMap = (map) => Object.fromEntries(Object.entries(map ?? {}).map(([key, value]) => [key, expand(value)]));
+  const remember = (value) => {
+    if (value.length >= MIN_SECRET_LENGTH && !value.includes("${")) secrets.add(value);
+  };
+  for (const [name, value] of Object.entries(server.env ?? {})) {
+    if (SECRET_NAME.test(name)) remember(value);
+  }
+  for (const value of Object.values(server.headers ?? {})) {
+    remember(value);
+    remember(value.replace(/^(Bearer|Basic|Token) /i, ""));
+  }
   const configEnv = Object.keys(server.env ?? {}).sort(compareCodeUnits);
   const network = Object.fromEntries(
     NETWORK_ENV.flatMap((name) => env[name] === void 0 ? [] : [[name, env[name]]])
@@ -18092,7 +18225,7 @@ async function captureServer(config, server, options, secrets) {
     else delete lock.auth;
   }
   const text = stableStringify(lock);
-  if ([...secrets].some((secret) => text.includes(JSON.stringify(secret).slice(1, -1)))) {
+  if (spellings(secrets).some((secret) => text.includes(JSON.stringify(secret).slice(1, -1)))) {
     throw new McpLockError("The server echoed the value of an environment variable in its catalog, so it was not recorded.");
   }
   return lock;
@@ -18128,7 +18261,7 @@ function loadMcpLock(path) {
 async function verifyServers(config, lock, options) {
   const locked = config.servers.filter((server) => Object.hasOwn(lock.servers, server.name));
   const run = await captureServers(config, locked, options);
-  const report = { servers: {}, failed: run.failed };
+  const report = { servers: byName(), failed: run.failed };
   for (const server of config.servers) {
     if (!Object.hasOwn(lock.servers, server.name)) {
       report.servers[server.name] = notice(
@@ -18163,6 +18296,9 @@ async function verifyServers(config, lock, options) {
   }
   return report;
 }
+function byName() {
+  return /* @__PURE__ */ Object.create(null);
+}
 function notice(code, name, message) {
   const finding = { severity: "review", code, path: `/servers/${name}`, message };
   return { findings: [finding], baselineTools: 0, candidateTools: 0 };
@@ -18171,10 +18307,20 @@ function redactTemplate(template, redact) {
   const placeholders = [];
   const masked = template.replace(/\$\{[^}]*\}/g, (match) => `mcpvar${placeholders.push(match) - 1}x`);
   if (placeholders.length === 0) return redact(template);
+  if (!URL.canParse(masked)) return template.split("?")[0];
   return redact(masked).replace(/mcpvar(\d+)x/g, (_, index) => placeholders[Number(index)]);
 }
 function scrub(text, secrets) {
-  return [...secrets].reduce((out, secret) => out.replaceAll(secret, "[redacted]"), text);
+  return spellings(secrets).reduce((out, secret) => out.replaceAll(secret, "[redacted]"), text);
+}
+function spellings(secrets) {
+  const all = [...secrets].flatMap((secret) => [
+    secret,
+    encodeURIComponent(secret),
+    encodeURI(secret),
+    new URLSearchParams({ v: secret }).toString().slice(2)
+  ]);
+  return [...new Set(all)].sort((a, b) => b.length - a.length);
 }
 
 // src/cli.ts

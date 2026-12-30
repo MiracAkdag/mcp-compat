@@ -1,6 +1,6 @@
 /** Read the MCP servers a client config declares (Claude, Cursor, VS Code). */
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 
 /** Project files read without --config, in order. */
@@ -17,6 +17,8 @@ export interface ConfiguredServer {
   cwd?: string;
   url?: string;
   headers?: Record<string, string>;
+  /** Set when the entry uses something that cannot be reproduced; such a server is not captured. */
+  unsupported?: string;
 }
 
 export interface ClientConfig {
@@ -73,11 +75,15 @@ function readServer(path: string, name: string, raw: unknown): ConfiguredServer 
   for (const key of ["env", "headers"] as const) {
     const map = raw[key];
     if (map === undefined) continue;
-    if (!isRecord(map) || !Object.values(map).every((value) => typeof value === "string")) {
+    // VS Code also allows numbers, and null for "leave unset".
+    if (!isRecord(map) || !Object.values(map).every((value) => value === null || ["string", "number"].includes(typeof value))) {
       return fail(`has ${key} values that are not strings`);
     }
-    server[key] = { ...(map as Record<string, string>) };
+    server[key] = Object.fromEntries(
+      Object.entries(map).flatMap(([name, value]) => (value === null ? [] : [[name, String(value)] as const])),
+    );
   }
+  if (raw.envFile !== undefined) server.unsupported = "uses envFile, which is not supported; list the variables in env";
   return server;
 }
 
@@ -94,6 +100,8 @@ export function expandVariables(
   return text.replace(VARIABLE, (match, body: string) => {
     if (body === "workspaceFolder") return projectDir;
     if (body === "userHome") return homedir();
+    if (body === "workspaceFolderBasename") return basename(projectDir);
+    if (body === "pathSeparator" || body === "/") return sep;
     const split = body.indexOf(":-");
     const fallback = split === -1 ? undefined : body.slice(split + 2);
     let name = split === -1 ? body : body.slice(0, split);

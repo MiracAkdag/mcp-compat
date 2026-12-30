@@ -21,10 +21,12 @@ needs the editor, so that server cannot be captured; use an environment variable
 ## What the lock stores
 
 Each server's tool catalog, and the launch settings **as written in the config**. Expanded environment values are
-not written, and env vars and headers are recorded by name only. A literal secret typed into the config is only
-redacted when it follows a recognised flag such as `--api-key`, so keep secrets in environment variables.
+not written, and env vars and headers are recorded by name only. A literal secret in `args` is redacted when the
+flag name says so (`--api-key`, `--access-token`, `--header ...`); a secret passed any other way is stored as
+written, so keep secrets in environment variables and read the lock before committing it.
 
-If a server repeats the value of a variable inside its catalog, that server is not recorded.
+If a server repeats one of those secrets inside its catalog, that server is not recorded. A server entry with
+`envFile` is not captured.
 
 ## Environment of the started servers
 
