@@ -32,6 +32,7 @@ import {
   type AssembleHostCatalogInput,
   type HostId,
 } from "./host.js";
+import { ClientConfigError, findClientConfig, loadClientConfig, type ClientConfig } from "./client-config.js";
 import { LoadError, loadCatalogFile, type LoadedCatalog } from "./load.js";
 import { compareCaptureContext, verifyLockfileHash, type CaptureContextFields } from "./lock.js";
 import { CaptureError } from "./mcp/errors.js";
@@ -47,12 +48,27 @@ import {
 import { captureCatalog, serializeCatalog, writeCatalog, type SnapshotTarget } from "./snapshot.js";
 import type { CapturedCatalog } from "./mcp/client.js";
 import type { CompareResult, Finding, PolicyConfig, ToolDef } from "./types.js";
+import {
+  captureServers,
+  DEFAULT_LOCK_FILE,
+  loadMcpLock,
+  McpLockError,
+  verifyServers,
+  writeMcpLock,
+  type VerifyReport,
+} from "./verify.js";
 
 const CLI_NAME = "mcp-catalog-compat";
 
 const HELP = `${CLI_NAME} — can yesterday's MCP clients still call today's tools?
 
+Every server in your MCP client config:
+  ${CLI_NAME} lock      Record what each server offers today in ${DEFAULT_LOCK_FILE}
+  ${CLI_NAME} verify    Fail when a call that worked against the lock no longer works
+
 Usage:
+  ${CLI_NAME} lock [--config <file>] [--out <file>] [--timeout <ms>]
+  ${CLI_NAME} verify [--config <file>] [--lock <file>] [--json] [--fail-on <level>]
   ${CLI_NAME} demo [breaking|optional-add|description-only|live] [options]
   ${CLI_NAME} compare <baseline.json> <candidate.json> [options]
   ${CLI_NAME} compare examples/baseline.json examples/breaking.json
@@ -70,6 +86,13 @@ Usage:
   ${CLI_NAME} extract-traces <log> [options]
   ${CLI_NAME} ledger [--json]
   ${CLI_NAME} explain <RULE_ID>
+
+Lock and verify:
+  --config <file>        Client config. Default: the first of .mcp.json, .cursor/mcp.json,
+                         .vscode/mcp.json in the working directory
+  --lock <file>          Lock file read by verify (default: ${DEFAULT_LOCK_FILE})
+  --out <file>           Lock file written by lock (default: ${DEFAULT_LOCK_FILE})
+  Both commands START every command the config declares. Run them only on a config you trust.
 
 Compare options:
   --json                 Print machine-readable findings
@@ -160,6 +183,8 @@ const VALUE_FLAGS = new Set([
   "--against",
   "--policy",
   "--strip-key",
+  "--config",
+  "--lock",
 ]);
 
 const REPEATABLE_VALUE_FLAGS = new Set(["--header", "--header-env", "--env", "--allow", "--strip-key"]);
@@ -176,6 +201,17 @@ const COMMAND_FLAGS: Record<string, Set<string>> = {
     "--policy",
     "--strict-hash",
     "--verbose",
+    "--help",
+    "-h",
+  ]),
+  lock: new Set(["--config", "--out", "--timeout", "--help", "-h"]),
+  verify: new Set([
+    "--config",
+    "--lock",
+    "--json",
+    "--fail-on",
+    "--ignore-descriptions",
+    "--timeout",
     "--help",
     "-h",
   ]),
@@ -309,6 +345,8 @@ export async function main(argv: string[]): Promise<number> {
     const parsed = parseCli(command, cliArgs, serverArgs);
     if (typeof parsed === "number") return parsed;
 
+    if (command === "lock") return await runLock(parsed);
+    if (command === "verify") return await runVerify(parsed);
     if (command === "demo") return await runDemo(parsed);
     if (command === "compare") return runCompare(parsed);
     if (command === "snapshot") return await runSnapshot(parsed);
@@ -325,6 +363,101 @@ export async function main(argv: string[]): Promise<number> {
   } catch (error) {
     return writeFailure(error, verbose);
   }
+}
+
+function readConfigRun(
+  command: "lock" | "verify",
+  parsed: ParsedCli,
+): { config: ClientConfig; timeoutMs: number } | number {
+  if (parsed.positionals.length > 0 || parsed.serverArgs !== undefined) {
+    process.stderr.write(`${command} takes no arguments. It reads servers from the client config.\n`);
+    return 2;
+  }
+  const timeoutRaw = firstFlag(parsed, "--timeout");
+  // A first run may download packages, so the default is longer than for a single capture.
+  const timeoutMs = timeoutRaw === undefined ? 60_000 : Number(timeoutRaw);
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    process.stderr.write(`Invalid --timeout value: ${timeoutRaw}\n`);
+    return 2;
+  }
+  const path = firstFlag(parsed, "--config") ?? findClientConfig(process.cwd());
+  if (!path) {
+    process.stderr.write("No .mcp.json, .cursor/mcp.json or .vscode/mcp.json here. Pass --config <file>.\n");
+    return 2;
+  }
+  const config = loadClientConfig(path);
+  if (config.servers.length === 0) {
+    process.stderr.write(`${path} declares no enabled MCP servers.\n`);
+    return 2;
+  }
+  process.stderr.write(`${command}: ${config.servers.length} server(s) from ${path}\n`);
+  return { config, timeoutMs };
+}
+
+function writeFailedServers(failed: Record<string, string>): void {
+  for (const [name, reason] of Object.entries(failed)) {
+    process.stderr.write(`could not capture "${name}": ${reason}\n`);
+  }
+}
+
+async function runLock(parsed: ParsedCli): Promise<number> {
+  if (refuseCiWrite("lock")) return 2;
+  const run = readConfigRun("lock", parsed);
+  if (typeof run === "number") return run;
+  const result = await captureServers(run.config, run.config.servers, {
+    timeoutMs: run.timeoutMs,
+    reportDescriptions: true,
+  });
+  if (Object.keys(result.failed).length > 0) {
+    writeFailedServers(result.failed);
+    process.stderr.write("No lock was written.\n");
+    return 2;
+  }
+  const out = firstFlag(parsed, "--out") ?? DEFAULT_LOCK_FILE;
+  writeMcpLock(out, result.captured);
+  for (const [name, lock] of Object.entries(result.captured)) {
+    process.stdout.write(`${name}: ${lock.tools.length} tools\n`);
+  }
+  process.stdout.write(`Wrote ${out}. Commit it, then run \`${CLI_NAME} verify\`.\n`);
+  return 0;
+}
+
+async function runVerify(parsed: ParsedCli): Promise<number> {
+  const options = readCompareOptions(parsed);
+  if (typeof options === "number") return options;
+  const run = readConfigRun("verify", parsed);
+  if (typeof run === "number") return run;
+  const lock = loadMcpLock(firstFlag(parsed, "--lock") ?? DEFAULT_LOCK_FILE);
+  const report = await verifyServers(run.config, lock, {
+    timeoutMs: run.timeoutMs,
+    reportDescriptions: !options.ignoreDescriptions,
+  });
+  process.stdout.write(options.json ? formatVerifyJson(report) : formatVerifyText(report));
+  writeFailedServers(report.failed);
+
+  if (Object.keys(report.failed).length > 0) return 2;
+  if (options.failOn === "never") return 0;
+  const worst = worstSeverity(Object.values(report.servers).flatMap((result) => result.findings));
+  return worst === "breaking" || (options.failOn === "review" && worst === "review") ? 1 : 0;
+}
+
+function formatVerifyJson(report: VerifyReport): string {
+  const servers = Object.fromEntries(
+    Object.entries(report.servers).map(([name, result]) => [name, JSON.parse(formatJson(result)) as unknown]),
+  );
+  return `${JSON.stringify({ schemaVersion: "mcp-catalog-compat.verify.v1", servers, failed: report.failed }, null, 2)}\n`;
+}
+
+function formatVerifyText(report: VerifyReport): string {
+  const blocks = Object.entries(report.servers).map(([name, result]) =>
+    result.findings.length === 0
+      ? `== ${name}: ${result.candidateTools} tools, no differences`
+      : `== ${name}\n${formatText(result)}`,
+  );
+  for (const name of Object.keys(report.failed)) blocks.push(`== ${name}: not captured`);
+  const broken = Object.values(report.servers).filter((result) => worstSeverity(result.findings) === "breaking").length;
+  blocks.push(`${broken} of ${blocks.length} server(s) break calls that worked against the lock.`);
+  return `${blocks.join("\n\n")}\n`;
 }
 
 const DEMO_CASES = {
@@ -1266,6 +1399,8 @@ function writeFailure(error: unknown, verbose: boolean): number {
   }
   if (
     error instanceof LoadError ||
+    error instanceof ClientConfigError ||
+    error instanceof McpLockError ||
     error instanceof GitRefError ||
     error instanceof PolicyError ||
     error instanceof HostCatalogError ||
@@ -1325,6 +1460,8 @@ const RULES: Record<string, RuleInfo> = {
   TOOL_META_CHANGED: { severity: "review", direction: "tool", meaning: "Tool _meta JSON changed after canonical comparison." },
   TASK_SUPPORT_REQUIRED: { severity: "breaking", direction: "tool", meaning: "execution.taskSupport moved to required. Yesterday's non-task callers cannot invoke the tool." },
   TASK_SUPPORT_CHANGED: { severity: "review", direction: "tool", meaning: "execution.taskSupport changed without moving to required, including forbidden / absent and optional." },
+  SERVER_NOT_LOCKED: { severity: "review", direction: "catalog", meaning: "The client config declares a server the lock has no entry for." },
+  SERVER_REMOVED: { severity: "review", direction: "catalog", meaning: "The lock has a server the client config no longer declares." },
   LAUNCH_PROFILE_CHANGED: { severity: "review", direction: "catalog", meaning: "The baseline records a launch profile and the candidate profile differs or is missing." },
   AUTH_CONTEXT_CHANGED: { severity: "review", direction: "catalog", meaning: "The baseline records auth context names and the candidate names differ or are missing. Values are not stored." },
   PROTOCOL_ERA_CHANGED: { severity: "review", direction: "catalog", meaning: "The baseline records a protocol era or version and the candidate era or version differs." },

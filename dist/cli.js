@@ -3011,7 +3011,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve3.call(this, root, ref);
+      let _sch = resolve5.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a = root.localRefs) === null || _a === void 0 ? void 0 : _a[ref];
         const { schemaId } = this.opts;
@@ -3038,7 +3038,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve3(root, ref) {
+    function resolve5(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3902,7 +3902,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve3(baseURI, relativeURI, options) {
+    function resolve5(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -4293,7 +4293,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize: normalize2,
-      resolve: resolve3,
+      resolve: resolve5,
       resolveComponent,
       equal,
       serialize,
@@ -8151,20 +8151,20 @@ import {
   closeSync as closeSync2,
   constants as constants2,
   copyFileSync,
-  existsSync as existsSync2,
+  existsSync as existsSync3,
   fstatSync as fstatSync2,
   ftruncateSync,
-  lstatSync as lstatSync6,
+  lstatSync as lstatSync7,
   mkdtempSync,
   openSync as openSync2,
-  readFileSync as readFileSync4,
+  readFileSync as readFileSync6,
   realpathSync,
   rmSync,
-  writeFileSync as writeFileSync2
+  writeFileSync as writeFileSync3
 } from "node:fs";
 import { validateHeaderValue } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, dirname as dirname2, join as join2, relative, resolve as resolve2 } from "node:path";
+import { basename as basename2, dirname as dirname3, join as join3, relative, resolve as resolve4 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/canonical.ts
@@ -8764,7 +8764,7 @@ async function pinnedRequest(options) {
   const transport = url.protocol === "https:" ? https : http;
   const overflow = () => new CaptureError(`HTTP response from ${redactUrl(label)} exceeded the ${maxBytes}-byte limit.`);
   const raw = await new Promise(
-    (resolve3, reject) => {
+    (resolve5, reject) => {
       let settled = false;
       const fail3 = (error) => {
         if (settled) return;
@@ -8800,7 +8800,7 @@ async function pinnedRequest(options) {
         res.on("end", () => {
           if (settled) return;
           settled = true;
-          resolve3({ status, headers: res.headers, body: Buffer.concat(chunks) });
+          resolve5({ status, headers: res.headers, body: Buffer.concat(chunks) });
         });
         res.on("error", fail3);
         res.on("close", () => {
@@ -9382,7 +9382,7 @@ var StdioTransport = class {
     if (this.exitError) throw this.exitError;
     this.write(message);
     const key = String(message.id);
-    return await new Promise((resolve3, reject) => {
+    return await new Promise((resolve5, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(key);
         this.notify({
@@ -9392,7 +9392,7 @@ var StdioTransport = class {
         });
         reject(new CaptureError(`Timed out waiting for ${message.method}.`, this.stderrTail()));
       }, timeoutMs);
-      this.pending.set(key, { resolve: resolve3, reject, timer });
+      this.pending.set(key, { resolve: resolve5, reject, timer });
     });
   }
   notify(message) {
@@ -9519,7 +9519,7 @@ function waitForExit(child, timeoutMs) {
 }
 function onceExit(child) {
   if (alreadyExited(child)) return Promise.resolve();
-  return new Promise((resolve3) => child.once("exit", () => resolve3()));
+  return new Promise((resolve5) => child.once("exit", () => resolve5()));
 }
 function alreadyExited(child) {
   return child.exitCode !== null || child.signalCode !== null;
@@ -9564,7 +9564,7 @@ function forceKill(child) {
   }
 }
 function delay(ms) {
-  return new Promise((resolve3) => setTimeout(resolve3, ms));
+  return new Promise((resolve5) => setTimeout(resolve5, ms));
 }
 function utf8Bytes(text) {
   return Buffer.byteLength(text, "utf8");
@@ -17052,8 +17052,95 @@ function isHostId(value) {
   return typeof value === "string" && HOST_IDS.includes(value);
 }
 
+// src/client-config.ts
+import { existsSync as existsSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { basename, dirname as dirname2, join as join2, resolve as resolve2 } from "node:path";
+import { homedir } from "node:os";
+var PROJECT_CONFIG_FILES = [".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"];
+var MAX_CONFIG_BYTES = 1048576;
+var VARIABLE = /\$\{([^}]*)\}/g;
+var ClientConfigError = class extends Error {
+};
+function findClientConfig(dir) {
+  return PROJECT_CONFIG_FILES.map((file) => join2(dir, file)).find((path) => existsSync2(path));
+}
+function loadClientConfig(path) {
+  const absolute = resolve2(path);
+  let parsed;
+  try {
+    if (statSync2(absolute).size > MAX_CONFIG_BYTES) throw new ClientConfigError(`${path} is larger than 1 MiB.`);
+    parsed = JSON.parse(stripJsonComments(readFileSync2(absolute, "utf8")));
+  } catch (error) {
+    if (error instanceof ClientConfigError) throw error;
+    throw new ClientConfigError(`Cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!isRecord8(parsed)) throw new ClientConfigError(`${path} is not a JSON object.`);
+  const block = parsed.mcpServers ?? parsed.servers;
+  if (block !== void 0 && !isRecord8(block)) throw new ClientConfigError(`${path}: the server list is not an object.`);
+  const servers = [];
+  for (const [name, raw] of Object.entries(block ?? {})) {
+    if (isRecord8(raw) && raw.disabled === true) continue;
+    servers.push(readServer(path, name, raw));
+  }
+  const folder = dirname2(absolute);
+  const projectDir = [".cursor", ".vscode"].includes(basename(folder)) ? dirname2(folder) : folder;
+  return { path: absolute, projectDir, servers };
+}
+function readServer(path, name, raw) {
+  const fail3 = (why) => {
+    throw new ClientConfigError(`${path}: server "${name}" ${why}.`);
+  };
+  if (!isRecord8(raw)) return fail3("is not an object");
+  const server = { name };
+  if (typeof raw.url === "string") server.url = raw.url;
+  if (typeof raw.command === "string") server.command = raw.command;
+  if (!server.url === !server.command) return fail3("needs exactly one of command or url");
+  if (typeof raw.cwd === "string") server.cwd = raw.cwd;
+  if (raw.args !== void 0) {
+    if (!Array.isArray(raw.args) || !raw.args.every((arg) => typeof arg === "string")) return fail3("has args that are not strings");
+    server.args = [...raw.args];
+  }
+  for (const key of ["env", "headers"]) {
+    const map = raw[key];
+    if (map === void 0) continue;
+    if (!isRecord8(map) || !Object.values(map).every((value) => typeof value === "string")) {
+      return fail3(`has ${key} values that are not strings`);
+    }
+    server[key] = { ...map };
+  }
+  return server;
+}
+function expandVariables(text, env, projectDir, onValue) {
+  return text.replace(VARIABLE, (match, body) => {
+    if (body === "workspaceFolder") return projectDir;
+    if (body === "userHome") return homedir();
+    const split = body.indexOf(":-");
+    const fallback = split === -1 ? void 0 : body.slice(split + 2);
+    let name = split === -1 ? body : body.slice(0, split);
+    if (name.startsWith("env:")) name = name.slice(4);
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      throw new ClientConfigError(`${match} cannot be resolved outside the editor. Use an environment variable.`);
+    }
+    const value = env[name];
+    if (value !== void 0 && value !== "") {
+      onValue?.(value);
+      return value;
+    }
+    if (fallback !== void 0) return fallback;
+    throw new ClientConfigError(`Environment variable ${name} is not set.`);
+  });
+}
+function stripJsonComments(text) {
+  const token = /"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
+  const uncommented = text.replace(token, (part) => part.startsWith('"') ? part : "");
+  return uncommented.replace(/"(?:\\.|[^"\\])*"|,(?=\s*[}\]])/g, (part) => part.startsWith('"') ? part : "");
+}
+function isRecord8(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 // src/policy.ts
-import { lstatSync as lstatSync4, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { lstatSync as lstatSync4, readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
 var POLICY_MAX_BYTES = 1 * 1024 * 1024;
 var TOP_LEVEL_KEYS = /* @__PURE__ */ new Set(["version", "failOn", "reportDescriptions", "waivers"]);
 var WAIVER_KEYS = /* @__PURE__ */ new Set(["rule", "tool", "path", "owner", "expires", "reason", "adr"]);
@@ -17084,7 +17171,7 @@ function loadPolicyFile(path, options) {
   let size = lst.size;
   if (lst.isSymbolicLink()) {
     try {
-      size = statSync2(path).size;
+      size = statSync3(path).size;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new PolicyError(`Cannot read policy ${path}: ${message}`);
@@ -17099,7 +17186,7 @@ function loadPolicyFile(path, options) {
   }
   let raw;
   try {
-    raw = readFileSync2(path, "utf8");
+    raw = readFileSync3(path, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new PolicyError(`Cannot read policy ${path}: ${message}`);
@@ -17601,7 +17688,7 @@ function sarifMessage(finding) {
 }
 
 // src/replay.ts
-import { lstatSync as lstatSync5, readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
+import { lstatSync as lstatSync5, readFileSync as readFileSync4, statSync as statSync4 } from "node:fs";
 var REPLAY_SCHEMA_VERSION = "mcp-catalog-compat.replay.v1";
 var DEFAULT_TRACES_MAX_BYTES = DEFAULT_CATALOG_MAX_BYTES;
 var DANGEROUS_JSON_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -17627,7 +17714,7 @@ function loadTracesFile(path, options) {
   let sizeStat = linkStat;
   if (linkStat.isSymbolicLink()) {
     try {
-      sizeStat = statSync3(path);
+      sizeStat = statSync4(path);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new ReplayError(`Cannot read ${path}: ${message}`);
@@ -17640,7 +17727,7 @@ function loadTracesFile(path, options) {
   }
   let raw;
   try {
-    raw = readFileSync3(path, "utf8");
+    raw = readFileSync4(path, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new ReplayError(`Cannot read ${path}: ${message}`);
@@ -17930,11 +18017,177 @@ function isPlainObject2(value) {
   return proto === Object.prototype || proto === null;
 }
 
+// src/verify.ts
+import { lstatSync as lstatSync6, readFileSync as readFileSync5, writeFileSync as writeFileSync2 } from "node:fs";
+import { resolve as resolve3 } from "node:path";
+var MCP_LOCK_FORMAT = "mcp-catalog-compat.mcplock.v1";
+var DEFAULT_LOCK_FILE = "mcp.lock.json";
+var CONCURRENCY = 4;
+var NETWORK_ENV = [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE"
+];
+var MIN_SECRET_LENGTH = 6;
+var McpLockError = class extends Error {
+};
+async function captureServers(config, servers, options) {
+  const run = { captured: {}, failed: {} };
+  const queue = [...servers];
+  const worker = async () => {
+    for (let server = queue.shift(); server; server = queue.shift()) {
+      const secrets = /* @__PURE__ */ new Set();
+      try {
+        run.captured[server.name] = await captureServer(config, server, options, secrets);
+      } catch (error) {
+        run.failed[server.name] = scrub(error instanceof Error ? error.message : String(error), secrets);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  return run;
+}
+async function captureServer(config, server, options, secrets) {
+  const env = options.env ?? process.env;
+  const expand = (text2) => expandVariables(text2, env, config.projectDir, (value) => {
+    if (value.length >= MIN_SECRET_LENGTH) secrets.add(value);
+  });
+  const expandMap = (map) => Object.fromEntries(Object.entries(map ?? {}).map(([key, value]) => [key, expand(value)]));
+  const configEnv = Object.keys(server.env ?? {}).sort(compareCodeUnits);
+  const network = Object.fromEntries(
+    NETWORK_ENV.flatMap((name) => env[name] === void 0 ? [] : [[name, env[name]]])
+  );
+  for (const [name, value] of Object.entries(network)) {
+    if (/proxy/i.test(name) && value.includes("@")) secrets.add(value);
+  }
+  let target;
+  let launch;
+  if (server.url !== void 0) {
+    target = { transport: "http", http: { url: expand(server.url), headers: expandMap(server.headers) } };
+    launch = { transport: "http", url: redactTemplate(server.url, redactUrl) };
+  } else {
+    const command = server.command;
+    const args = server.args ?? [];
+    target = {
+      transport: "stdio",
+      stdio: {
+        command: expand(command),
+        args: args.map(expand),
+        env: { ...network, ...expandMap(server.env) },
+        cwd: resolve3(config.projectDir, expand(server.cwd ?? "."))
+      }
+    };
+    launch = { transport: "stdio", command, args: redactArgv([...args]) };
+    if (server.cwd !== void 0) launch.cwd = server.cwd;
+  }
+  const catalog = await captureCatalog(target, { timeoutMs: options.timeoutMs });
+  const lock = toLockfile({ ...catalog, launch });
+  if (server.url === void 0) {
+    if (configEnv.length > 0) lock.auth = { envNames: configEnv };
+    else delete lock.auth;
+  }
+  const text = stableStringify(lock);
+  if ([...secrets].some((secret) => text.includes(JSON.stringify(secret).slice(1, -1)))) {
+    throw new McpLockError("The server echoed the value of an environment variable in its catalog, so it was not recorded.");
+  }
+  return lock;
+}
+function writeMcpLock(path, servers) {
+  if (lstatSync6(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new McpLockError(`Refusing to overwrite the symlink ${path}.`);
+  }
+  const sorted = Object.fromEntries(
+    Object.keys(servers).sort(compareCodeUnits).map((name) => [name, servers[name]])
+  );
+  writeFileSync2(path, stableStringify({ format: MCP_LOCK_FORMAT, servers: sorted }), "utf8");
+}
+function loadMcpLock(path) {
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync5(path, "utf8"));
+  } catch (error) {
+    const missing = error.code === "ENOENT";
+    throw new McpLockError(
+      missing ? `${path} does not exist. Run \`mcp-catalog-compat lock\` first and commit the file.` : `Cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  const lock = parsed;
+  if (lock?.format !== MCP_LOCK_FORMAT || !lock.servers || typeof lock.servers !== "object") {
+    throw new McpLockError(`${path} is not a ${MCP_LOCK_FORMAT} file.`);
+  }
+  for (const [name, entry2] of Object.entries(lock.servers)) {
+    if (!Array.isArray(entry2?.tools)) throw new McpLockError(`${path}: server "${name}" has no tools list.`);
+  }
+  return lock;
+}
+async function verifyServers(config, lock, options) {
+  const locked = config.servers.filter((server) => Object.hasOwn(lock.servers, server.name));
+  const run = await captureServers(config, locked, options);
+  const report = { servers: {}, failed: run.failed };
+  for (const server of config.servers) {
+    if (!Object.hasOwn(lock.servers, server.name)) {
+      report.servers[server.name] = notice(
+        "SERVER_NOT_LOCKED",
+        server.name,
+        `Server "${server.name}" is in the config and has no entry in the lock. Run \`lock\` to record it.`
+      );
+      continue;
+    }
+    const current = run.captured[server.name];
+    if (!current) continue;
+    const previous = lock.servers[server.name];
+    const result = compareTools(previous.tools, current.tools, { reportDescriptions: options.reportDescriptions });
+    result.findings.push(...compareCaptureContext(previous, current));
+    if (!verifyLockfileHash(previous).ok) {
+      result.findings.push({
+        severity: "review",
+        code: "LOCKFILE_HASH_MISMATCH",
+        path: `/servers/${server.name}/hash`,
+        message: `The lock entry for "${server.name}" was edited after it was written.`
+      });
+    }
+    report.servers[server.name] = result;
+  }
+  for (const name of Object.keys(lock.servers)) {
+    if (config.servers.some((server) => server.name === name)) continue;
+    report.servers[name] = notice(
+      "SERVER_REMOVED",
+      name,
+      `Server "${name}" is in the lock and no longer in the config, so its tools are gone.`
+    );
+  }
+  return report;
+}
+function notice(code, name, message) {
+  const finding = { severity: "review", code, path: `/servers/${name}`, message };
+  return { findings: [finding], baselineTools: 0, candidateTools: 0 };
+}
+function redactTemplate(template, redact) {
+  const placeholders = [];
+  const masked = template.replace(/\$\{[^}]*\}/g, (match) => `mcpvar${placeholders.push(match) - 1}x`);
+  if (placeholders.length === 0) return redact(template);
+  return redact(masked).replace(/mcpvar(\d+)x/g, (_, index) => placeholders[Number(index)]);
+}
+function scrub(text, secrets) {
+  return [...secrets].reduce((out, secret) => out.replaceAll(secret, "[redacted]"), text);
+}
+
 // src/cli.ts
 var CLI_NAME = "mcp-catalog-compat";
 var HELP = `${CLI_NAME} \u2014 can yesterday's MCP clients still call today's tools?
 
+Every server in your MCP client config:
+  ${CLI_NAME} lock      Record what each server offers today in ${DEFAULT_LOCK_FILE}
+  ${CLI_NAME} verify    Fail when a call that worked against the lock no longer works
+
 Usage:
+  ${CLI_NAME} lock [--config <file>] [--out <file>] [--timeout <ms>]
+  ${CLI_NAME} verify [--config <file>] [--lock <file>] [--json] [--fail-on <level>]
   ${CLI_NAME} demo [breaking|optional-add|description-only|live] [options]
   ${CLI_NAME} compare <baseline.json> <candidate.json> [options]
   ${CLI_NAME} compare examples/baseline.json examples/breaking.json
@@ -17952,6 +18205,13 @@ Usage:
   ${CLI_NAME} extract-traces <log> [options]
   ${CLI_NAME} ledger [--json]
   ${CLI_NAME} explain <RULE_ID>
+
+Lock and verify:
+  --config <file>        Client config. Default: the first of .mcp.json, .cursor/mcp.json,
+                         .vscode/mcp.json in the working directory
+  --lock <file>          Lock file read by verify (default: ${DEFAULT_LOCK_FILE})
+  --out <file>           Lock file written by lock (default: ${DEFAULT_LOCK_FILE})
+  Both commands START every command the config declares. Run them only on a config you trust.
 
 Compare options:
   --json                 Print machine-readable findings
@@ -18039,7 +18299,9 @@ var VALUE_FLAGS = /* @__PURE__ */ new Set([
   "--server-key",
   "--against",
   "--policy",
-  "--strip-key"
+  "--strip-key",
+  "--config",
+  "--lock"
 ]);
 var REPEATABLE_VALUE_FLAGS = /* @__PURE__ */ new Set(["--header", "--header-env", "--env", "--allow", "--strip-key"]);
 var COMMAND_FLAGS = {
@@ -18054,6 +18316,17 @@ var COMMAND_FLAGS = {
     "--policy",
     "--strict-hash",
     "--verbose",
+    "--help",
+    "-h"
+  ]),
+  lock: /* @__PURE__ */ new Set(["--config", "--out", "--timeout", "--help", "-h"]),
+  verify: /* @__PURE__ */ new Set([
+    "--config",
+    "--lock",
+    "--json",
+    "--fail-on",
+    "--ignore-descriptions",
+    "--timeout",
     "--help",
     "-h"
   ]),
@@ -18160,6 +18433,8 @@ ${HELP}`);
     }
     const parsed = parseCli(command, cliArgs, serverArgs);
     if (typeof parsed === "number") return parsed;
+    if (command === "lock") return await runLock(parsed);
+    if (command === "verify") return await runVerify(parsed);
     if (command === "demo") return await runDemo(parsed);
     if (command === "compare") return runCompare(parsed);
     if (command === "snapshot") return await runSnapshot(parsed);
@@ -18178,6 +18453,98 @@ ${HELP}`);
   } catch (error) {
     return writeFailure(error, verbose);
   }
+}
+function readConfigRun(command, parsed) {
+  if (parsed.positionals.length > 0 || parsed.serverArgs !== void 0) {
+    process.stderr.write(`${command} takes no arguments. It reads servers from the client config.
+`);
+    return 2;
+  }
+  const timeoutRaw = firstFlag(parsed, "--timeout");
+  const timeoutMs = timeoutRaw === void 0 ? 6e4 : Number(timeoutRaw);
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    process.stderr.write(`Invalid --timeout value: ${timeoutRaw}
+`);
+    return 2;
+  }
+  const path = firstFlag(parsed, "--config") ?? findClientConfig(process.cwd());
+  if (!path) {
+    process.stderr.write("No .mcp.json, .cursor/mcp.json or .vscode/mcp.json here. Pass --config <file>.\n");
+    return 2;
+  }
+  const config = loadClientConfig(path);
+  if (config.servers.length === 0) {
+    process.stderr.write(`${path} declares no enabled MCP servers.
+`);
+    return 2;
+  }
+  process.stderr.write(`${command}: ${config.servers.length} server(s) from ${path}
+`);
+  return { config, timeoutMs };
+}
+function writeFailedServers(failed) {
+  for (const [name, reason] of Object.entries(failed)) {
+    process.stderr.write(`could not capture "${name}": ${reason}
+`);
+  }
+}
+async function runLock(parsed) {
+  if (refuseCiWrite("lock")) return 2;
+  const run = readConfigRun("lock", parsed);
+  if (typeof run === "number") return run;
+  const result = await captureServers(run.config, run.config.servers, {
+    timeoutMs: run.timeoutMs,
+    reportDescriptions: true
+  });
+  if (Object.keys(result.failed).length > 0) {
+    writeFailedServers(result.failed);
+    process.stderr.write("No lock was written.\n");
+    return 2;
+  }
+  const out = firstFlag(parsed, "--out") ?? DEFAULT_LOCK_FILE;
+  writeMcpLock(out, result.captured);
+  for (const [name, lock] of Object.entries(result.captured)) {
+    process.stdout.write(`${name}: ${lock.tools.length} tools
+`);
+  }
+  process.stdout.write(`Wrote ${out}. Commit it, then run \`${CLI_NAME} verify\`.
+`);
+  return 0;
+}
+async function runVerify(parsed) {
+  const options = readCompareOptions(parsed);
+  if (typeof options === "number") return options;
+  const run = readConfigRun("verify", parsed);
+  if (typeof run === "number") return run;
+  const lock = loadMcpLock(firstFlag(parsed, "--lock") ?? DEFAULT_LOCK_FILE);
+  const report = await verifyServers(run.config, lock, {
+    timeoutMs: run.timeoutMs,
+    reportDescriptions: !options.ignoreDescriptions
+  });
+  process.stdout.write(options.json ? formatVerifyJson(report) : formatVerifyText(report));
+  writeFailedServers(report.failed);
+  if (Object.keys(report.failed).length > 0) return 2;
+  if (options.failOn === "never") return 0;
+  const worst = worstSeverity(Object.values(report.servers).flatMap((result) => result.findings));
+  return worst === "breaking" || options.failOn === "review" && worst === "review" ? 1 : 0;
+}
+function formatVerifyJson(report) {
+  const servers = Object.fromEntries(
+    Object.entries(report.servers).map(([name, result]) => [name, JSON.parse(formatJson(result))])
+  );
+  return `${JSON.stringify({ schemaVersion: "mcp-catalog-compat.verify.v1", servers, failed: report.failed }, null, 2)}
+`;
+}
+function formatVerifyText(report) {
+  const blocks = Object.entries(report.servers).map(
+    ([name, result]) => result.findings.length === 0 ? `== ${name}: ${result.candidateTools} tools, no differences` : `== ${name}
+${formatText(result)}`
+  );
+  for (const name of Object.keys(report.failed)) blocks.push(`== ${name}: not captured`);
+  const broken = Object.values(report.servers).filter((result) => worstSeverity(result.findings) === "breaking").length;
+  blocks.push(`${broken} of ${blocks.length} server(s) break calls that worked against the lock.`);
+  return `${blocks.join("\n\n")}
+`;
 }
 var DEMO_CASES = {
   "optional-add": {
@@ -18200,10 +18567,10 @@ var DEMO_CASES = {
   }
 };
 function bundledFile(...parts) {
-  const here = dirname2(fileURLToPath(import.meta.url));
-  const candidates = [join2(here, "..", ...parts), join2(here, "..", "..", ...parts)];
+  const here = dirname3(fileURLToPath(import.meta.url));
+  const candidates = [join3(here, "..", ...parts), join3(here, "..", "..", ...parts)];
   for (const candidate of candidates) {
-    if (existsSync2(candidate)) return candidate;
+    if (existsSync3(candidate)) return candidate;
   }
   throw new LoadError(`Bundled file ${parts.join("/")} is missing. Reinstall mcp-catalog-compat.`);
 }
@@ -18211,12 +18578,12 @@ function bundledExample(name) {
   return bundledFile("examples", name);
 }
 function resolveCatalogPath(path) {
-  if (existsSync2(path)) return path;
+  if (existsSync3(path)) return path;
   const normalized = path.replaceAll("\\", "/");
   const example = /(?:^|\/)examples\/([^/]+\.json)$/.exec(normalized);
   if (example) {
     try {
-      return bundledExample(example[1] ?? basename(path));
+      return bundledExample(example[1] ?? basename2(path));
     } catch {
       return path;
     }
@@ -18233,7 +18600,7 @@ function resolveCatalogPath(path) {
 }
 function resolveBundledPath(path) {
   try {
-    lstatSync6(path);
+    lstatSync7(path);
     return path;
   } catch (error) {
     if (error.code !== "ENOENT") return path;
@@ -18293,9 +18660,9 @@ async function runDemo(parsed) {
   return matched ? 0 : 1;
 }
 async function runLiveDemo() {
-  const dir = mkdtempSync(join2(tmpdir(), "mcp-catalog-compat-demo-"));
-  const launch = join2(dir, "server.mjs");
-  const baseline = join2(dir, "baseline.json");
+  const dir = mkdtempSync(join3(tmpdir(), "mcp-catalog-compat-demo-"));
+  const launch = join3(dir, "server.mjs");
+  const baseline = join3(dir, "baseline.json");
   const node = process.execPath;
   try {
     process.stdout.write(
@@ -18434,7 +18801,7 @@ ${HELP}`);
   const baseline = loadCatalogFile(baselinePath);
   const catalog = await captureCatalog(live.target, { timeoutMs: live.timeoutMs });
   emitLoadedCompare(baseline, catalog, { ...options, failOn: "never", failOnExplicit: true }, baselineArg);
-  writeCatalog(existsSync2(baselineArg) ? baselineArg : baselinePath, catalog);
+  writeCatalog(existsSync3(baselineArg) ? baselineArg : baselinePath, catalog);
   process.stderr.write(`Updated ${baselineArg} with ${catalog.tools.length} tools
 `);
   return 0;
@@ -18577,7 +18944,7 @@ ${HELP}`);
 function writeTracesFile(path, body) {
   let existing = true;
   try {
-    const stat = lstatSync6(path);
+    const stat = lstatSync7(path);
     if (stat.isSymbolicLink()) throw new ExtractError(`Refusing to overwrite symlink ${path}.`);
     if (!stat.isFile()) throw new ExtractError(`${path}: output path is not a regular file.`);
   } catch (error) {
@@ -18590,7 +18957,7 @@ function writeTracesFile(path, body) {
   try {
     if (!fstatSync2(fd).isFile()) throw new ExtractError(`${path}: output path is not a regular file.`);
     ftruncateSync(fd, 0);
-    writeFileSync2(fd, body, "utf8");
+    writeFileSync3(fd, body, "utf8");
   } finally {
     closeSync2(fd);
   }
@@ -18860,7 +19227,7 @@ function readAllowlist(parsed) {
 function tryLoadHostFile(path) {
   let raw;
   try {
-    raw = readFileSync4(path, "utf8");
+    raw = readFileSync6(path, "utf8");
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new LoadError(`Cannot read ${path}: ${message}`);
@@ -18975,10 +19342,10 @@ function loadCatalogFromGit(spec, defaultPath) {
   return loadCatalogFromText(file.content, `${file.commitSha}:${file.path}`);
 }
 function loadCatalogFromText(content, source) {
-  const dir = mkdtempSync(join2(tmpdir(), "mcp-compat-git-catalog-"));
-  const path = join2(dir, "catalog.json");
+  const dir = mkdtempSync(join3(tmpdir(), "mcp-compat-git-catalog-"));
+  const path = join3(dir, "catalog.json");
   try {
-    writeFileSync2(path, content, "utf8");
+    writeFileSync3(path, content, "utf8");
     return loadCatalogFile(path);
   } catch (error) {
     if (error instanceof LoadError) {
@@ -18990,7 +19357,7 @@ function loadCatalogFromText(content, source) {
   }
 }
 function gitDefaultPath(catalogPath) {
-  const resolved = resolve2(catalogPath);
+  const resolved = resolve4(catalogPath);
   const rel = relative(process.cwd(), resolved).replaceAll("\\", "/");
   if (rel.length > 0 && !rel.startsWith("../") && rel !== ".." && !rel.startsWith("/")) return rel;
   return catalogPath.replaceAll("\\", "/");
@@ -19052,7 +19419,7 @@ function writeFailure(error, verbose) {
 `);
     return 2;
   }
-  if (error instanceof LoadError || error instanceof GitRefError || error instanceof PolicyError || error instanceof HostCatalogError || error instanceof BehaviorError || error instanceof ReplayError || error instanceof ExtractError) {
+  if (error instanceof LoadError || error instanceof ClientConfigError || error instanceof McpLockError || error instanceof GitRefError || error instanceof PolicyError || error instanceof HostCatalogError || error instanceof BehaviorError || error instanceof ReplayError || error instanceof ExtractError) {
     process.stderr.write(`${error.message}
 `);
     return 2;
@@ -19090,6 +19457,8 @@ var RULES = {
   TOOL_META_CHANGED: { severity: "review", direction: "tool", meaning: "Tool _meta JSON changed after canonical comparison." },
   TASK_SUPPORT_REQUIRED: { severity: "breaking", direction: "tool", meaning: "execution.taskSupport moved to required. Yesterday's non-task callers cannot invoke the tool." },
   TASK_SUPPORT_CHANGED: { severity: "review", direction: "tool", meaning: "execution.taskSupport changed without moving to required, including forbidden / absent and optional." },
+  SERVER_NOT_LOCKED: { severity: "review", direction: "catalog", meaning: "The client config declares a server the lock has no entry for." },
+  SERVER_REMOVED: { severity: "review", direction: "catalog", meaning: "The lock has a server the client config no longer declares." },
   LAUNCH_PROFILE_CHANGED: { severity: "review", direction: "catalog", meaning: "The baseline records a launch profile and the candidate profile differs or is missing." },
   AUTH_CONTEXT_CHANGED: { severity: "review", direction: "catalog", meaning: "The baseline records auth context names and the candidate names differ or are missing. Values are not stored." },
   PROTOCOL_ERA_CHANGED: { severity: "review", direction: "catalog", meaning: "The baseline records a protocol era or version and the candidate era or version differs." },
