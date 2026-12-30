@@ -16,7 +16,7 @@ import { captureCatalog, compareTools } from "../dist/index.js";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [mode, dirArg] = process.argv.slice(2);
 const dir = resolve(dirArg ?? join(root, ".release-scan"));
-const { measured, packages } = JSON.parse(readFileSync(join(root, "corpus/release-scan/packages.json"), "utf8"));
+const { measured, packages } = JSON.parse(readFileSync(join(root, "scripts/release-scan.packages.json"), "utf8"));
 const catalogFile = (name, version) => join(dir, "cat", `${name.replaceAll("/", "__")}@${version}.json`);
 
 if (mode === "capture") await capture();
