@@ -85,7 +85,7 @@ npx --yes --package=github:MiracAkdag/mcp-compat mcp-catalog-compat check mcp-to
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- uses: MiracAkdag/mcp-compat@v0.7.0 # pin a commit SHA for the strongest guarantee
+- uses: MiracAkdag/mcp-compat@v0.8.0 # pin a commit SHA for the strongest guarantee
   with:
     baseline: mcp-tools.json
     command: node server.js

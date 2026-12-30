@@ -4,9 +4,9 @@
 
 This file is the public engineering roadmap. Shipped behavior is documented in the README and in [docs/](docs/).
 
-## Status: v0.8.0 (not tagged)
+## Status: v0.8.0
 
-This tree reads `0.8.0`; the latest tag is `v0.7.0`. 0.8.0 adds `lock` / `verify` over MCP client configs and reports a schema change as breaking only with a certified payload. The first live drift observatory run, [52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353), caught a real AWS Marketplace regex break. See [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md).
+This tree is `v0.8.0`, and `package.json` reads `0.8.0`. 0.8.0 adds `lock` / `verify` over MCP client configs and reports a schema change as breaking only with a certified payload. The first live drift observatory run, [52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353), caught a real AWS Marketplace regex break. See [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md).
 
 v0.7.0 adds:
 
@@ -32,7 +32,7 @@ v0.7.0 also carries forward:
 - `host` name-budget assembly and opt-in `behavior` with an explicit allowlist
 - Pinned `tools/list` corpus and historical breaking pairs
 
-The npm package is unpublished. Public installs use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0`.
+The npm package is unpublished. Public installs use `npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0`.
 
 ## Compatibility model
 

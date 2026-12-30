@@ -3,7 +3,7 @@
 Schema compare asks whether yesterday's caller can still call today's catalog. Replay asks a narrower question: which of **this agent's recorded calls** break against that catalog?
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat replay <catalog> <traces>
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat replay <catalog> <traces>
 ```
 
 From a clone:

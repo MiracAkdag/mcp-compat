@@ -5,7 +5,7 @@ Pin yesterday's catalog in git. On every pull request, check today's server agai
 The CLI name is `mcp-catalog-compat`. The GitHub repository is `MiracAkdag/mcp-compat`. The npm package is unpublished. Public installs use:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat check mcp-tools.json -- node server.js
 ```
 
 From a clone, the binary is `node dist/cli.js`.
@@ -15,7 +15,7 @@ From a clone, the binary is `node dist/cli.js`.
 Capture the catalog on a developer machine, then commit the file:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat snapshot --out mcp-tools.json -- node server.js
 git add mcp-tools.json
 git commit -m "Record MCP tools/list baseline"
 ```
@@ -27,8 +27,8 @@ git commit -m "Record MCP tools/list baseline"
 CI runs `check` against a baseline and the pull request's server:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json -- node server.js
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat check mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat check mcp-tools.json --http https://example.com/mcp
 ```
 
 `check` lists `tools/list` and compares. It does not call tools. It does not write `mcp-tools.json`.
@@ -36,7 +36,7 @@ npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check
 A pull request can also edit `mcp-tools.json` and make the working-tree file match today's catalog. That is lockfile gaming. Load the baseline from git instead:
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat check mcp-tools.json --against origin/main:mcp-tools.json -- node server.js
 ```
 
 `--against origin/main` uses the baseline argument as the repository path. The working tree is not modified. Fetch enough history for that ref (`fetch-depth: 0` on `actions/checkout`).
@@ -70,7 +70,7 @@ Commit `mcp-compat.policy.json` when a known finding must stay waived for a boun
 Required waiver fields: `rule`, `owner`, `expires`, `reason`. Optional: `tool`, `path`, `adr`. Wildcard `rule: "*"` is rejected. `expires` is `YYYY-MM-DD` (end of that UTC day) or a full ISO timestamp.
 
 ```bash
-npx --yes --package=github:MiracAkdag/mcp-compat#v0.7.0 mcp-catalog-compat check mcp-tools.json --policy mcp-compat.policy.json --against origin/main:mcp-tools.json -- node server.js
+npx --yes --package=github:MiracAkdag/mcp-compat#v0.8.0 mcp-catalog-compat check mcp-tools.json --policy mcp-compat.policy.json --against origin/main:mcp-tools.json -- node server.js
 ```
 
 An expired waiver becomes `WAIVER_EXPIRED` (`breaking`). CI fails closed until the waiver is renewed or removed. Schema: [../schemas/policy.v1.schema.json](../schemas/policy.v1.schema.json).
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: MiracAkdag/mcp-compat@v0.7.0
+      - uses: MiracAkdag/mcp-compat@v0.8.0
         with:
           baseline: mcp-tools.json
           command: node server.js
@@ -105,7 +105,7 @@ jobs:
           strict-hash: "false"
 ```
 
-Pin `uses:` to a full commit SHA for the strongest supply-chain pin. `v0.7.0` is the release tag shown here. Pin `actions/checkout` and `actions/setup-node` to SHAs as well. A moving major tag is a weaker pin.
+Pin `uses:` to a full commit SHA for the strongest supply-chain pin. `v0.8.0` is the release tag shown here. Pin `actions/checkout` and `actions/setup-node` to SHAs as well. A moving major tag is a weaker pin.
 
 | Input | Role |
 | --- | --- |
@@ -165,7 +165,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: MiracAkdag/mcp-compat@v0.7.0
+      - uses: MiracAkdag/mcp-compat@v0.8.0
         with:
           baseline: vendor-mcp-tools.json
           command: npx -y some-published-mcp-server
