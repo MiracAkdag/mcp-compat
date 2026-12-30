@@ -31,6 +31,7 @@ mcp-catalog-compat  22 baseline tools, 23 candidate tools
 
 BREAKING TOOL_REMOVED browser_run_code /tools/browser_run_code
   Tool "browser_run_code" is missing from the candidate.
+  fix: Keep the old name as an alias, or bump a major version and document the removal.
 BREAKING PROPERTY_REMOVED browser_network_requests /tools/browser_network_requests/inputSchema/properties/requestBody
   Property "requestBody" was removed and additionalProperties is false, so callers that still send it are rejected.
   witness (certified): {"static":true,"requestBody":true,"requestHeaders":true}
