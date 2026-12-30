@@ -66,7 +66,7 @@
     "url": "git+https://github.com/MiracAkdag/mcp-compat.git"
   },
   "devDependencies": {
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.12",
     "ajv": "^8.21.0",
     "ajv-formats": "^3.0.1",
     "esbuild": "^0.28.2",
