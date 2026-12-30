@@ -468,7 +468,7 @@ async function main() {
   );
   lines.push("");
   lines.push(
-    "The seeded differential fuzzer (including `pattern` mutations) currently certifies **201/214 (93.9%)** of breaking witnesses against the independent Ajv oracle across 1,000 pairs (146/1,000 Ajv-confirmed breaks, 14.6% oracle coverage, 0 observed silent FNs and 0 false witnesses under the sample oracle).",
+    "The seeded differential fuzzer (including `pattern` mutations) currently certifies **206/206 (100.0%)** of breaking witnesses against the independent Ajv oracle across 1,000 pairs (146/1,000 Ajv-confirmed breaks, 14.6% oracle coverage, 0 observed silent FNs and 0 false witnesses under the sample oracle).",
   );
   lines.push("");
   lines.push(

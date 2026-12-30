@@ -21,7 +21,7 @@ v0.7.0 also carries forward:
 - Weekly corpus drift observatory (`.github/workflows/corpus-drift.yml`) that re-checks pinned public HTTP catalogs and never rewrites `corpus/`
 - Consecutive-release chains under `corpus/chains/` so upgrade hops are measured across adjacent published versions, not only one-hop majors
 - Dual-strategy seeded Ajv fuzzer: 1000 pairs (600 input + 400 output, 30 mixed-dialect), grammar sampler plus adversarial boundary samples
-- Honest sample-oracle reporting (including `pattern` mutations): 146 Ajv-confirmed breaks / 1000 pairs (14.6%), 0 observed silent FNs under that oracle, 0 false witnesses, and 201/214 (93.9%) certified witnesses, with the caveat that this does not prove universal JSON Schema containment
+- Honest sample-oracle reporting (including `pattern` mutations): 146 Ajv-confirmed breaks / 1000 pairs (14.6%), 0 observed silent FNs under that oracle, 0 false witnesses, and 206/206 (100.0%) certified witnesses, with the caveat that this does not prove universal JSON Schema containment
 
 - Directional `compare` / `snapshot` / `check` / `update` with Ajv-certified witnesses
 - Dual-era live capture (stdio and Streamable HTTP), pagination drain, lockfile `mcp-catalog-compat.lock.v1`

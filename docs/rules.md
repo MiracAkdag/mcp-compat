@@ -33,6 +33,8 @@ On output, a tightened constraint is `compatible` (stronger guarantee). A loosen
 | `TOOL_META_CHANGED` | review | tool | Tool `_meta` JSON changed after canonical comparison. |
 | `TASK_SUPPORT_REQUIRED` | breaking | tool | `execution.taskSupport` moved to `required`. Yesterday's non-task callers cannot invoke the tool. |
 | `TASK_SUPPORT_CHANGED` | review | tool | `execution.taskSupport` changed between `forbidden` / absent and `optional`. |
+| `SERVER_NOT_LOCKED` | review | catalog | The client config declares a server the lock has no entry for. |
+| `SERVER_REMOVED` | review | catalog | The lock has a server the client config no longer declares. |
 | `LAUNCH_PROFILE_CHANGED` | review | catalog | The baseline records a launch profile and the candidate profile differs or is missing. |
 | `AUTH_CONTEXT_CHANGED` | review | catalog | Auth context names differ or are missing. Values are not stored. |
 | `PROTOCOL_ERA_CHANGED` | review | catalog | Protocol era or version changed. |
