@@ -123,6 +123,10 @@ export function buildChildEnv(
   return env;
 }
 
+/** Any flag whose name says it carries a credential, such as --access-token or --apiKey. */
+const SECRET_FLAG_NAME = /^--?[a-z0-9_-]*(token|key|secret|password|passwd|auth|bearer|cookie)[a-z0-9_-]*$/i;
+const HEADER_FLAGS = new Set(["--header", "-h"]);
+
 export function redactArgv(args: string[]): string[] {
   const redacted: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -132,11 +136,23 @@ export function redactArgv(args: string[]): string[] {
       redacted.push(`${arg.slice(0, prefix.length)}[redacted]`);
       continue;
     }
-    if (SECRET_ARGV_FLAGS.has(arg.toLowerCase())) {
+    const eq = arg.indexOf("=");
+    if (eq > 0 && SECRET_FLAG_NAME.test(arg.slice(0, eq))) {
+      redacted.push(`${arg.slice(0, eq + 1)}${hidden(arg.slice(eq + 1))}`);
+      continue;
+    }
+    if (HEADER_FLAGS.has(arg.toLowerCase()) && args[index + 1]?.includes(":")) {
+      const header = args[index + 1]!;
+      const colon = header.indexOf(":");
+      redacted.push(arg, `${header.slice(0, colon + 1)} ${hidden(header.slice(colon + 1).trim())}`);
+      index += 1;
+      continue;
+    }
+    if (SECRET_ARGV_FLAGS.has(arg.toLowerCase()) || SECRET_FLAG_NAME.test(arg)) {
       redacted.push(arg);
       const next = args[index + 1];
       if (next !== undefined && !next.startsWith("-")) {
-        redacted.push("[redacted]");
+        redacted.push(hidden(next));
         index += 1;
       }
       continue;
@@ -149,6 +165,11 @@ export function redactArgv(args: string[]): string[] {
     redacted.push(redactArgValue(arg));
   }
   return redacted;
+}
+
+/** A value that is only a `${VAR}` reference names a secret without containing it. */
+function hidden(value: string): string {
+  return /^(Bearer |Basic |Token )?\$\{[^}]*\}$/.test(value) ? value : "[redacted]";
 }
 
 function redactEnvStyleArg(arg: string): string | undefined {

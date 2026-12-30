@@ -8,6 +8,8 @@ export interface ConfiguredServer {
     cwd?: string;
     url?: string;
     headers?: Record<string, string>;
+    /** Set when the entry uses something that cannot be reproduced; such a server is not captured. */
+    unsupported?: string;
 }
 export interface ClientConfig {
     path: string;

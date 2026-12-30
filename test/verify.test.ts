@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli.js";
 import { expandVariables, findClientConfig, loadClientConfig } from "../src/client-config.js";
@@ -30,8 +30,9 @@ describe("expandVariables", () => {
     expect(expandVariables("a ${TOKEN} ${env:TOKEN} ${MISSING:-x}", env, "/p")).toBe("a s3cret s3cret x");
   });
 
-  it("expands ${workspaceFolder}", () => {
+  it("expands ${workspaceFolder} and the other editor variables", () => {
     expect(expandVariables("${workspaceFolder}/data", env, "/p")).toBe("/p/data");
+    expect(expandVariables("${workspaceFolderBasename}${pathSeparator}a${/}b", env, "/x/p")).toBe(`p${sep}a${sep}b`);
   });
 
   it("refuses an unset variable and an interactive input", () => {
@@ -62,6 +63,18 @@ describe("client config", () => {
     const config = loadClientConfig(path);
     expect(config.projectDir).toBe(dir);
     expect(config.servers).toEqual([{ name: "a", url: "https://example.com/mcp" }]);
+  });
+
+  it("accepts the number and null env values VS Code writes", () => {
+    const path = join(dir, ".mcp.json");
+    writeFileSync(path, JSON.stringify({ servers: { a: { command: "x", env: { PORT: 3000, OFF: null } } } }));
+    expect(loadClientConfig(path).servers[0]!.env).toEqual({ PORT: "3000" });
+  });
+
+  it("marks envFile as unsupported instead of ignoring it", () => {
+    const path = join(dir, ".mcp.json");
+    writeFileSync(path, JSON.stringify({ servers: { a: { command: "x", envFile: ".env" } } }));
+    expect(loadClientConfig(path).servers[0]!.unsupported).toMatch(/envFile/);
   });
 
   it("skips disabled servers and rejects a server with neither command nor url", () => {
@@ -170,6 +183,44 @@ describe("lock and verify", () => {
     expect(text).not.toContain("proxy-password");
     expect(JSON.parse(text).servers.notes.auth).toEqual({ envNames: ["API_TOKEN"] });
     vi.unstubAllEnvs();
+  });
+
+  it("does not write literal secrets passed as arguments", async () => {
+    writeConfig({
+      notes: {
+        ...fixture(),
+        args: ["server.mjs", "schema.json", "--header", "Authorization: Bearer literal-bearer-1", "--access-token", "literal-token-2", "--apiKey=literal-key-3", "--header", "X-Auth: ${FIXTURE_SECRET}"],
+      },
+    });
+    expect(await run("lock")).toBe(0);
+    const text = readFileSync(lockFile(), "utf8");
+    for (const secret of ["literal-bearer-1", "literal-token-2", "literal-key-3"]) expect(text).not.toContain(secret);
+    expect(text).toContain("X-Auth: ${FIXTURE_SECRET}");
+  });
+
+  it("refuses to record a literal env secret the server echoes", async () => {
+    writeFileSync(schemaFile(), JSON.stringify({ ...OPEN, description: "token is literal-env-secret" }));
+    writeConfig({ notes: { ...fixture(), env: { API_TOKEN: "literal-env-secret" } } });
+    expect(await run("lock")).toBe(2);
+    expect(existsSync(lockFile())).toBe(false);
+    expect(out + err).not.toContain("literal-env-secret");
+  });
+
+  it("keeps an encoded secret out of errors", async () => {
+    process.env.FIXTURE_SECRET = "abc/def==ghi";
+    writeConfig({ web: { url: "http://127.0.0.1:1/mcp?sig=${FIXTURE_SECRET}" } });
+    expect(await run("lock")).toBe(2);
+    expect(out + err).not.toContain("abc%2Fdef");
+    expect(out + err).not.toContain("abc/def");
+  });
+
+  it.each(["__proto__", "constructor", "toString"])("treats a server named %s like any other", async (name) => {
+    writeFileSync(join(dir, ".mcp.json"), `{"mcpServers":{${JSON.stringify(name)}:${JSON.stringify(fixture())}}}`);
+    expect(await run("lock")).toBe(0);
+    expect(Object.keys(JSON.parse(readFileSync(lockFile(), "utf8")).servers)).toEqual([name]);
+    writeFileSync(join(dir, ".mcp.json"), `{"mcpServers":{${JSON.stringify(name)}:{"command":"definitely-not-a-command-xyz"}}}`);
+    expect(await run("verify")).toBe(2);
+    expect(out).toContain(name);
   });
 
   it("writes no lock when a server fails", async () => {

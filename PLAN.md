@@ -4,9 +4,9 @@
 
 This file is the public engineering roadmap. Shipped behavior is documented in the README and in [docs/](docs/).
 
-## Status: v0.7.0
+## Status: v0.8.0 (not tagged)
 
-This tree is `v0.7.0`, and `package.json` reads `0.7.0`. The first live drift observatory run, [52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353), caught a real AWS Marketplace regex break. See [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md).
+This tree reads `0.8.0`; the latest tag is `v0.7.0`. 0.8.0 adds `lock` / `verify` over MCP client configs and reports a schema change as breaking only with a certified payload. The first live drift observatory run, [52289468353](https://github.com/MiracAkdag/mcp-compat/actions/runs/52289468353), caught a real AWS Marketplace regex break. See [docs/aws-marketplace-regex-break.md](docs/aws-marketplace-regex-break.md).
 
 v0.7.0 adds:
 

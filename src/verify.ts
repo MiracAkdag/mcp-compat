@@ -28,6 +28,7 @@ const NETWORK_ENV = [
 ];
 /** Shorter values ("1", "true") would match ordinary catalog text. */
 const MIN_SECRET_LENGTH = 6;
+const SECRET_NAME = /(key|token|secret|password|passwd|auth|credential|cookie)/i;
 
 export interface McpLock {
   format: typeof MCP_LOCK_FORMAT;
@@ -57,7 +58,7 @@ export async function captureServers(
   servers: ConfiguredServer[],
   options: VerifyOptions,
 ): Promise<CaptureRun> {
-  const run: CaptureRun = { captured: {}, failed: {} };
+  const run: CaptureRun = { captured: byName(), failed: byName() };
   const queue = [...servers];
   const worker = async (): Promise<void> => {
     for (let server = queue.shift(); server; server = queue.shift()) {
@@ -79,6 +80,7 @@ async function captureServer(
   options: VerifyOptions,
   secrets: Set<string>,
 ): Promise<Lockfile> {
+  if (server.unsupported) throw new McpLockError(`The config entry ${server.unsupported}.`);
   const env = options.env ?? process.env;
   const expand = (text: string): string =>
     expandVariables(text, env, config.projectDir, (value) => {
@@ -87,6 +89,17 @@ async function captureServer(
   const expandMap = (map: Record<string, string> | undefined): Record<string, string> =>
     Object.fromEntries(Object.entries(map ?? {}).map(([key, value]) => [key, expand(value)]));
 
+  const remember = (value: string): void => {
+    if (value.length >= MIN_SECRET_LENGTH && !value.includes("${")) secrets.add(value);
+  };
+  // Credentials typed straight into the config are as private as ones taken from the environment.
+  for (const [name, value] of Object.entries(server.env ?? {})) {
+    if (SECRET_NAME.test(name)) remember(value);
+  }
+  for (const value of Object.values(server.headers ?? {})) {
+    remember(value);
+    remember(value.replace(/^(Bearer|Basic|Token) /i, ""));
+  }
   const configEnv = Object.keys(server.env ?? {}).sort(compareCodeUnits);
   const network = Object.fromEntries(
     NETWORK_ENV.flatMap((name) => (env[name] === undefined ? [] : [[name, env[name]!] as const])),
@@ -123,7 +136,7 @@ async function captureServer(
     else delete lock.auth;
   }
   const text = stableStringify(lock);
-  if ([...secrets].some((secret) => text.includes(JSON.stringify(secret).slice(1, -1)))) {
+  if (spellings(secrets).some((secret) => text.includes(JSON.stringify(secret).slice(1, -1)))) {
     throw new McpLockError("The server echoed the value of an environment variable in its catalog, so it was not recorded.");
   }
   return lock;
@@ -166,7 +179,7 @@ export function loadMcpLock(path: string): McpLock {
 export async function verifyServers(config: ClientConfig, lock: McpLock, options: VerifyOptions): Promise<VerifyReport> {
   const locked = config.servers.filter((server) => Object.hasOwn(lock.servers, server.name));
   const run = await captureServers(config, locked, options);
-  const report: VerifyReport = { servers: {}, failed: run.failed };
+  const report: VerifyReport = { servers: byName(), failed: run.failed };
 
   for (const server of config.servers) {
     if (!Object.hasOwn(lock.servers, server.name)) {
@@ -204,6 +217,11 @@ export async function verifyServers(config: ClientConfig, lock: McpLock, options
   return report;
 }
 
+/** A server may be called `constructor` or `__proto__`. */
+function byName<T>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>;
+}
+
 function notice(code: string, name: string, message: string): CompareResult {
   const finding: Finding = { severity: "review", code, path: `/servers/${name}`, message };
   return { findings: [finding], baselineTools: 0, candidateTools: 0 };
@@ -214,9 +232,22 @@ function redactTemplate(template: string, redact: (text: string) => string): str
   const placeholders: string[] = [];
   const masked = template.replace(/\$\{[^}]*\}/g, (match) => `mcpvar${placeholders.push(match) - 1}x`);
   if (placeholders.length === 0) return redact(template);
+  // `${BASE_URL}/mcp` is not a URL until expanded: keep the path as written, without any query.
+  if (!URL.canParse(masked)) return template.split("?")[0]!;
   return redact(masked).replace(/mcpvar(\d+)x/g, (_, index: string) => placeholders[Number(index)]!);
 }
 
 function scrub(text: string, secrets: Set<string>): string {
-  return [...secrets].reduce((out, secret) => out.replaceAll(secret, "[redacted]"), text);
+  return spellings(secrets).reduce((out, secret) => out.replaceAll(secret, "[redacted]"), text);
+}
+
+/** Each secret as written and as it appears inside a URL, longest first. */
+function spellings(secrets: Set<string>): string[] {
+  const all = [...secrets].flatMap((secret) => [
+    secret,
+    encodeURIComponent(secret),
+    encodeURI(secret),
+    new URLSearchParams({ v: secret }).toString().slice(2),
+  ]);
+  return [...new Set(all)].sort((a, b) => b.length - a.length);
 }

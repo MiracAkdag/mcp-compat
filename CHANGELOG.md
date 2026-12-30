@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+
+- `lock` and `verify`: record what every server in `.mcp.json`, Cursor or VS Code config offers, and report per
+  server whether calls that worked against the lock still work. See [docs/verify.md](docs/verify.md).
+
+### Changed
+
+- A schema finding is `breaking` only when Ajv confirms a payload against both original schemas. Keyword changes
+  with no such payload are `review`. Before this, implied constraints (`minimum` next to `multipleOf`, for example)
+  were reported as breaking.
+
+### Fixed
+
+- Real breaks that were reported without a payload now have one.
+- Output widening three or more levels deep in a schema is reported as `breaking`, not only at the root.
+- The fuzz suite now fails when any breaking finding lacks a certified payload (206/206 certified).
+
 ## 0.7.0
 
 - NFA regex inclusion prover for changed `pattern` and `propertyNames.pattern` values. A Thompson NFA and minterm product-automaton search decides containment. On input, a narrowing is `PATTERN_NARROWED` (`breaking`) with a shortest Ajv-certified witness and a widening is `PATTERN_WIDENED` (`compatible`). Output schemas use the reverse direction. Equivalent rewrites produce no finding. Unsupported constructs, oversized repetitions, and state-budget overflows stay `PATTERN_CHANGED` (`review`). Library export: `checkPatternContainment`.

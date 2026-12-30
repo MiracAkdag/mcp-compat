@@ -401,7 +401,7 @@ describe("action check invocation", () => {
     ).toMatchObject({ source: "local" });
   });
 
-  it("falls back to version 0.7.0 when INPUT_VERSION is unset", () => {
+  it("falls back to version 0.8.0 when INPUT_VERSION is unset", () => {
     expect(
       resolveCliLaunch({
         env: {},
@@ -412,7 +412,7 @@ describe("action check invocation", () => {
       }),
     ).toEqual({
       command: "npx",
-      prefixArgs: ["--yes", "--package=github:MiracAkdag/mcp-compat#v0.7.0", "mcp-catalog-compat"],
+      prefixArgs: ["--yes", "--package=github:MiracAkdag/mcp-compat#v0.8.0", "mcp-catalog-compat"],
       source: "npx",
     });
   });
