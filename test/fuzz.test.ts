@@ -263,6 +263,7 @@ function assertDirectionClean(summary: DirectionSummary, label: "input" | "outpu
   expect(summary.falseNegatives, formatSummary({ [label]: summary, pairs: summary.pairs })).toBe(0);
   expect(summary.falseWitnesses, JSON.stringify(summary.counterexamples, null, 2)).toBe(0);
   expect(summary.decidableMisses, JSON.stringify(summary.counterexamples, null, 2)).toBe(0);
+  expect(summary.uncertifiedFindings, JSON.stringify(summary.counterexamples, null, 2)).toBe(0);
 }
 
 const campaignState: {
@@ -401,6 +402,7 @@ describe("seeded Ajv differential fuzzer", () => {
       expect(combined.falseNegatives, printed).toBe(0);
       expect(combined.falseWitnesses, JSON.stringify(combined.counterexamples, null, 2)).toBe(0);
       expect(combined.decidableMisses, JSON.stringify(combined.counterexamples, null, 2)).toBe(0);
+      expect(combined.uncertifiedFindings, JSON.stringify(combined.counterexamples, null, 2)).toBe(0);
       expect(printed).toContain("oracle coverage:");
       expect(printed).toContain("observed silent false negatives under sample oracle:");
       expect(printed).toContain("false witnesses:");

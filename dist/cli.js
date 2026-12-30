@@ -11320,6 +11320,145 @@ function isRecord5(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+// src/compat/search.ts
+var ATOMS = [
+  null,
+  true,
+  false,
+  0,
+  1,
+  2,
+  3,
+  5,
+  10,
+  -1,
+  0.5,
+  11,
+  "",
+  "a",
+  "aa",
+  "ab",
+  "11",
+  "A",
+  "a-b",
+  "aaaaaaaa",
+  [],
+  ["a"],
+  [1],
+  {},
+  { id: "a" },
+  { id: 2 }
+];
+var EXTRA_KEYS = ["x", "zz"];
+var MAX_EDIT_DEPTH = 3;
+var MAX_WORDS = 64;
+var MAX_LENGTH = 4096;
+function searchVocabulary(schemas) {
+  const keys = new Set(EXTRA_KEYS);
+  const atoms = new Map(ATOMS.map((atom) => [JSON.stringify(atom), atom]));
+  const limit = atoms.size + MAX_WORDS;
+  const addAtom = (atom) => {
+    if (atoms.size < limit) atoms.set(JSON.stringify(atom), atom);
+  };
+  const addKey = (key) => {
+    if (typeof key === "string" && keys.size < MAX_WORDS) keys.add(key);
+  };
+  const visit = (node, depth) => {
+    if (depth > 32 || node === null || typeof node !== "object") return;
+    for (const [name, value] of Object.entries(node)) {
+      if (name === "const" || name === "enum") {
+        for (const literal of name === "enum" && Array.isArray(value) ? value : [value]) {
+          addAtom(literal);
+          addKey(literal);
+        }
+        continue;
+      }
+      if (name === "properties" && value && typeof value === "object") Object.keys(value).forEach(addKey);
+      if (name === "required" && Array.isArray(value)) value.forEach(addKey);
+      if (typeof value === "number" && Number.isFinite(value)) {
+        for (const near of [value, value - 1, value + 1]) {
+          addAtom(near);
+          if (/length$/i.test(name) && near >= 0 && near <= MAX_LENGTH) addAtom("a".repeat(near));
+        }
+      }
+      visit(value, depth + 1);
+    }
+  };
+  schemas.forEach((schema) => visit(schema, 0));
+  return { keys: [...keys], atoms: [...atoms.values()] };
+}
+function searchWitness(seeds, isWitness, isPromising, options = {}) {
+  const budget = options.budget ?? 6e3;
+  const vocabulary = options.vocabulary ?? searchVocabulary([]);
+  const seen = /* @__PURE__ */ new Set();
+  const queue = [];
+  let tried = 0;
+  const visit = (value, expand) => {
+    if (value === void 0) return false;
+    const key = JSON.stringify(value);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    tried += 1;
+    if (isWitness(value)) return true;
+    if (expand || isPromising(value)) queue.push(value);
+    return false;
+  };
+  for (const value of [...seeds, ...vocabulary.atoms]) {
+    if (tried >= budget) return void 0;
+    if (visit(value, seeds.includes(value))) return value;
+  }
+  for (let index = 0; index < queue.length; index += 1) {
+    for (const value of edits(queue[index], vocabulary, 0)) {
+      if (tried >= budget) return void 0;
+      if (visit(value, false)) return value;
+    }
+  }
+  return void 0;
+}
+function* edits(value, words, depth) {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      yield value.filter((_, other) => other !== index);
+      yield [...value, value[index]];
+      for (const next of replacements(value[index], words, depth)) {
+        yield value.map((item, other) => other === index ? next : item);
+      }
+    }
+    for (const atom of words.atoms) yield [...value, atom];
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    const record2 = value;
+    for (const name of Object.keys(record2)) {
+      const without = { ...record2 };
+      delete without[name];
+      yield without;
+      for (const next of replacements(record2[name], words, depth)) yield { ...record2, [name]: next };
+    }
+    for (const name of words.keys) {
+      if (Object.hasOwn(record2, name)) continue;
+      for (const atom of words.atoms) yield { ...record2, [name]: atom };
+    }
+    return;
+  }
+  if (typeof value === "number") {
+    yield value + 1;
+    yield value - 1;
+    yield value + 0.5;
+    return;
+  }
+  if (typeof value === "string" && value.length > 0) {
+    yield "1".repeat(value.length);
+    yield "A".repeat(value.length);
+    yield `${value}a`;
+    yield value.slice(1);
+  }
+}
+function* replacements(value, words, depth) {
+  yield* words.atoms;
+  if (depth < MAX_EDIT_DEPTH) yield* edits(value, words, depth + 1);
+}
+
 // src/compat/regex.ts
 var DEFAULT_MAX_STATES = 15e3;
 var MAX_EXPANDED_BOUNDS = 64;
@@ -13792,8 +13931,10 @@ function compareSchema(baseline, candidate, direction, tool, path, findings) {
   ctx.candidateRoot = flattenSchema(newPrepared.schema);
   reportUnprovenRefs(normalize(baseline), normalize(candidate), oldPrepared, newPrepared, path, ctx);
   walk(ctx.baselineRoot, ctx.candidateRoot, path, ctx);
-  proveContainment(ctx);
   annotateFindings(findings, start, ctx);
+  const proven = findings.length;
+  proveContainment(ctx);
+  annotateFindings(findings, proven, ctx);
 }
 function normalize(schema) {
   if (schema === void 0) return {};
@@ -15166,14 +15307,61 @@ function annotateFindings(findings, start, ctx) {
     if (witness !== void 0) finding.witness = witness;
     const direction = witnessDirection(ctx, finding);
     finding.witnessDirection = direction;
-    const certified = witness !== void 0 && (direction === "input-rejected" ? certifyRoot(ctx, witness, "input") : direction === "output-rejected" ? certifyRoot(ctx, witness, "output", "output-rejected") : certifyRoot(ctx, witness, "output"));
+    let certified = witness !== void 0 && (direction === "input-rejected" ? certifyRoot(ctx, witness, "input") : direction === "output-rejected" ? certifyRoot(ctx, witness, "output", "output-rejected") : certifyRoot(ctx, witness, "output"));
+    if (!certified && finding.severity === "breaking" && direction !== "output-rejected") {
+      const found = searchCertifiedWitness(ctx);
+      if (found !== void 0) {
+        finding.witness = found;
+        certified = true;
+      }
+    }
     finding.witnessCertified = certified;
     finding.proof = certified ? "witness" : validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect) ? "heuristic" : "unproven";
-    if (finding.severity === "breaking" && !certified && (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate))) {
-      finding.severity = "review";
-      finding.proof = "unproven";
+    if (finding.severity === "breaking" && !certified && claimsRejectedValue(finding, ctx)) {
+      downgradeUnproven(finding, ctx);
     }
   }
+}
+function claimsRejectedValue(finding, ctx) {
+  if (finding.code === "MCP_HEADER_CHANGED") return false;
+  if (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate)) return true;
+  return validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect);
+}
+function downgradeUnproven(finding, ctx) {
+  finding.severity = "review";
+  finding.proof = "unproven";
+  delete finding.witness;
+  delete finding.witnessDirection;
+  delete finding.witnessCertified;
+  finding.message += ctx.direction === "input" ? " No value the old schema accepts and the new one rejects was found, so this is not reported as breaking." : " No value the new schema allows and the old one rejects was found, so this is not reported as breaking.";
+}
+function searchCertifiedWitness(ctx) {
+  if (ctx.searched) return ctx.searched.witness;
+  const input = ctx.direction === "input";
+  const source = createValidator(
+    input ? ctx.rawBaseline : ctx.rawCandidate,
+    input ? ctx.baselineDialect : ctx.candidateDialect
+  );
+  const other = createValidator(
+    input ? ctx.rawCandidate : ctx.rawBaseline,
+    input ? ctx.candidateDialect : ctx.baselineDialect
+  );
+  let witness;
+  if (source.ok && other.ok) {
+    const seeds = [
+      ...generateCandidatesFromSchema(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }),
+      ...generateCandidatesFromSchema(ctx.rawCandidate, { dialect: ctx.candidateDialect, rootSchema: ctx.rawCandidate })
+    ];
+    const found = searchWitness(
+      seeds,
+      (value) => source.validate(value) && !other.validate(value),
+      (value) => source.validate(value),
+      { vocabulary: searchVocabulary([ctx.rawBaseline, ctx.rawCandidate]) }
+    );
+    if (found !== void 0 && certifyRoot(ctx, found, ctx.direction)) witness = found;
+  }
+  ctx.searched = { witness };
+  return witness;
 }
 function certifyRoot(ctx, witness, direction, mode) {
   return certifyWitness(
