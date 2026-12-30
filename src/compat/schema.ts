@@ -1,5 +1,6 @@
 import { sortKeys } from "../canonical.js";
-import { certifyWitness, isValidAgainst, validatorsAvailable } from "./certify.js";
+import { certifyWitness, createValidator, isValidAgainst, validatorsAvailable } from "./certify.js";
+import { searchVocabulary, searchWitness } from "./search.js";
 import {
   detectDialect,
   effectiveMaximum,
@@ -42,6 +43,7 @@ interface Ctx {
   candidateRoot: Schema;
   rootPath: string;
   depth: number;
+  searched?: { witness: unknown };
 }
 
 interface RefIssue {
@@ -135,8 +137,11 @@ export function compareSchema(
 
   reportUnprovenRefs(normalize(baseline), normalize(candidate), oldPrepared, newPrepared, path, ctx);
   walk(ctx.baselineRoot, ctx.candidateRoot, path, ctx);
-  proveContainment(ctx);
   annotateFindings(findings, start, ctx);
+  // Runs after annotation so a finding downgraded there cannot hide a break found here.
+  const proven = findings.length;
+  proveContainment(ctx);
+  annotateFindings(findings, proven, ctx);
 }
 
 function normalize(schema: Schema | undefined): Schema {
@@ -1802,28 +1807,81 @@ function annotateFindings(findings: Finding[], start: number, ctx: Ctx): void {
 
     const direction = witnessDirection(ctx, finding);
     finding.witnessDirection = direction;
-    const certified =
+    let certified =
       witness !== undefined &&
       (direction === "input-rejected"
         ? certifyRoot(ctx, witness, "input")
         : direction === "output-rejected"
           ? certifyRoot(ctx, witness, "output", "output-rejected")
           : certifyRoot(ctx, witness, "output"));
+    if (!certified && finding.severity === "breaking" && direction !== "output-rejected") {
+      const found = searchCertifiedWitness(ctx);
+      if (found !== undefined) {
+        finding.witness = found;
+        certified = true;
+      }
+    }
     finding.witnessCertified = certified;
     finding.proof = certified
       ? "witness"
       : validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect)
         ? "heuristic"
         : "unproven";
-    if (
-      finding.severity === "breaking" &&
-      !certified &&
-      (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate))
-    ) {
-      finding.severity = "review";
-      finding.proof = "unproven";
+    if (finding.severity === "breaking" && !certified && claimsRejectedValue(finding, ctx)) {
+      downgradeUnproven(finding, ctx);
     }
   }
+}
+
+/** Whether the finding asserts that some value is accepted on one side and not the other. */
+function claimsRejectedValue(finding: Finding, ctx: Ctx): boolean {
+  // A moved x-mcp-header breaks the transport mapping, which no schema instance can show.
+  if (finding.code === "MCP_HEADER_CHANGED") return false;
+  if (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate)) return true;
+  // Without both validators nothing can be searched, so the keyword verdict stands.
+  return validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect);
+}
+
+function downgradeUnproven(finding: Finding, ctx: Ctx): void {
+  finding.severity = "review";
+  finding.proof = "unproven";
+  delete finding.witness;
+  delete finding.witnessDirection;
+  delete finding.witnessCertified;
+  finding.message +=
+    ctx.direction === "input"
+      ? " No value the old schema accepts and the new one rejects was found, so this is not reported as breaking."
+      : " No value the new schema allows and the old one rejects was found, so this is not reported as breaking.";
+}
+
+/** Generic search over edits of sampled values, shared by every finding of one schema pair. */
+function searchCertifiedWitness(ctx: Ctx): unknown | undefined {
+  if (ctx.searched) return ctx.searched.witness;
+  const input = ctx.direction === "input";
+  const source = createValidator(
+    input ? ctx.rawBaseline : ctx.rawCandidate,
+    input ? ctx.baselineDialect : ctx.candidateDialect,
+  );
+  const other = createValidator(
+    input ? ctx.rawCandidate : ctx.rawBaseline,
+    input ? ctx.candidateDialect : ctx.baselineDialect,
+  );
+  let witness: unknown;
+  if (source.ok && other.ok) {
+    const seeds = [
+      ...generateCandidatesFromSchema(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }),
+      ...generateCandidatesFromSchema(ctx.rawCandidate, { dialect: ctx.candidateDialect, rootSchema: ctx.rawCandidate }),
+    ];
+    const found = searchWitness(
+      seeds,
+      (value) => source.validate(value) && !other.validate(value),
+      (value) => source.validate(value),
+      { vocabulary: searchVocabulary([ctx.rawBaseline, ctx.rawCandidate]) },
+    );
+    if (found !== undefined && certifyRoot(ctx, found, ctx.direction)) witness = found;
+  }
+  ctx.searched = { witness };
+  return witness;
 }
 
 function certifyRoot(ctx: Ctx, witness: unknown, direction: Direction, mode?: OutputCertifyMode): boolean {
