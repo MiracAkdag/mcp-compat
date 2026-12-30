@@ -99,3 +99,37 @@ describe("a breaking schema finding is backed by a certified witness", () => {
     for (const finding of found) expect(finding.witnessCertified, finding.code).toBe(true);
   });
 });
+
+const inObject = (child: Schema): Schema => ({ type: "object", properties: { n: child }, required: ["n"], additionalProperties: false });
+const inArray = (child: Schema): Schema => ({ type: "array", items: child, minItems: 1 });
+const inOptional = (child: Schema): Schema => ({ type: "object", properties: { n: child } });
+const uuidId = { type: "string", format: "uuid" };
+
+const NESTABLE: [string, "input" | "output", Schema, Schema][] = [
+  ...REAL_BREAKS.map(([name, b, c]) => [name, "input", b, c] as [string, "input", Schema, Schema]),
+  ["closed object with a bounded member", "input", { type: "object", properties: { a: { type: "integer", minimum: 100 } }, required: ["a"] }, { type: "object", properties: { a: { type: "integer", minimum: 100 } }, required: ["a"], additionalProperties: false }],
+  ["required beside a formatted member", "input", { type: "object", properties: { id: uuidId, w: { type: "string" } }, required: ["id"] }, { type: "object", properties: { id: uuidId, w: { type: "string" } }, required: ["id", "w"] }],
+  ["baseline that accepted nothing", "output", false, { type: "string" }],
+  ["output enum widened", "output", { enum: ["alpha"] }, { enum: ["alpha", "beta"] }],
+  ["output type widened", "output", { type: "string" }, { type: ["string", "null"] }],
+];
+
+describe("nesting does not turn a break into review", () => {
+  describe.each([["object", inObject], ["array", inArray], ["optional member", inOptional]])("inside %s", (_kind, wrap) => {
+    it.each(NESTABLE)("%s", (_name, direction, baseline, candidate) => {
+      let before = baseline;
+      let after = candidate;
+      for (let depth = 1; depth <= 4; depth += 1) {
+        before = wrap(before);
+        after = wrap(after);
+        const found = breaking(compare(before, after, direction));
+        expect(found.length, `depth ${depth}`).toBeGreaterThan(0);
+        expect(found.some((finding) => finding.witnessCertified === true), `depth ${depth}`).toBe(true);
+      }
+    });
+  });
+
+  it("keeps an output schema that now rejects everything breaking at any depth", () => {
+    expect(breaking(compare(inObject(inObject({ type: "string" })), inObject(inObject(false)), "output"))).not.toEqual([]);
+  });
+});

@@ -1,5 +1,6 @@
 import { sortKeys } from "../canonical.js";
 import { certifyWitness, createValidator, isValidAgainst, validatorsAvailable } from "./certify.js";
+import { nodesAlong, placeAt } from "./locate.js";
 import { searchVocabulary, searchWitness } from "./search.js";
 import {
   detectDialect,
@@ -1732,7 +1733,10 @@ function proveContainment(ctx: Ctx): void {
       direction: ctx.direction,
       dialect: ctx.baselineDialect,
     });
-  if (witness === undefined) return;
+  if (witness === undefined) {
+    if (!alreadyBreaking) reportNestedBreak(ctx);
+    return;
+  }
   const certified =
     ctx.direction === "input"
       ? certifyRoot(ctx, witness, "input")
@@ -1747,6 +1751,25 @@ function proveContainment(ctx: Ctx): void {
   const newValid = isValidAgainst(ctx.rawCandidate, witness, ctx.candidateDialect);
   if (newValid === true && oldValid === false) {
     push(ctx, "breaking", "OUTPUT_GUARANTEE_WEAKENED", ctx.rootPath, "A certified witness is produced under the candidate output schema and rejected by the baseline reader schema.");
+  }
+}
+
+/** A change reported as review deep in a schema can still break: check it at the node where it happens. */
+function reportNestedBreak(ctx: Ctx): void {
+  for (const finding of ctx.findings) {
+    if (finding.severity !== "review" || finding.tool !== ctx.tool) continue;
+    if (nestedCertifiedWitness(ctx, finding) === undefined) continue;
+    const input = ctx.direction === "input";
+    push(
+      ctx,
+      "breaking",
+      input ? "SCHEMA_CONTRAVENTION" : "OUTPUT_GUARANTEE_WEAKENED",
+      finding.path,
+      input
+        ? "A certified witness is accepted by the baseline input schema and rejected by the candidate."
+        : "A certified witness is produced under the candidate output schema and rejected by the baseline reader schema.",
+    );
+    return;
   }
 }
 
@@ -1815,7 +1838,7 @@ function annotateFindings(findings: Finding[], start: number, ctx: Ctx): void {
           ? certifyRoot(ctx, witness, "output", "output-rejected")
           : certifyRoot(ctx, witness, "output"));
     if (!certified && finding.severity === "breaking" && direction !== "output-rejected") {
-      const found = searchCertifiedWitness(ctx);
+      const found = searchCertifiedWitness(ctx) ?? nestedCertifiedWitness(ctx, finding);
       if (found !== undefined) {
         finding.witness = found;
         certified = true;
@@ -1837,6 +1860,8 @@ function annotateFindings(findings: Finding[], start: number, ctx: Ctx): void {
 function claimsRejectedValue(finding: Finding, ctx: Ctx): boolean {
   // A moved x-mcp-header breaks the transport mapping, which no schema instance can show.
   if (finding.code === "MCP_HEADER_CHANGED") return false;
+  // A producer that can emit nothing valid has no output to show.
+  if (finding.code === "SCHEMA_NOW_REJECTS_ALL" && ctx.direction === "output") return false;
   if (schemaHasDynamicRef(ctx.rawBaseline) || schemaHasDynamicRef(ctx.rawCandidate)) return true;
   // Without both validators nothing can be searched, so the keyword verdict stands.
   return validatorsAvailable(ctx.rawBaseline, ctx.rawCandidate, ctx.baselineDialect, ctx.candidateDialect);
@@ -1857,31 +1882,49 @@ function downgradeUnproven(finding: Finding, ctx: Ctx): void {
 /** Generic search over edits of sampled values, shared by every finding of one schema pair. */
 function searchCertifiedWitness(ctx: Ctx): unknown | undefined {
   if (ctx.searched) return ctx.searched.witness;
-  const input = ctx.direction === "input";
-  const source = createValidator(
-    input ? ctx.rawBaseline : ctx.rawCandidate,
-    input ? ctx.baselineDialect : ctx.candidateDialect,
-  );
-  const other = createValidator(
-    input ? ctx.rawCandidate : ctx.rawBaseline,
-    input ? ctx.candidateDialect : ctx.baselineDialect,
-  );
-  let witness: unknown;
-  if (source.ok && other.ok) {
-    const seeds = [
-      ...generateCandidatesFromSchema(ctx.rawBaseline, { dialect: ctx.baselineDialect, rootSchema: ctx.rawBaseline }),
-      ...generateCandidatesFromSchema(ctx.rawCandidate, { dialect: ctx.candidateDialect, rootSchema: ctx.rawCandidate }),
-    ];
-    const found = searchWitness(
-      seeds,
-      (value) => source.validate(value) && !other.validate(value),
-      (value) => source.validate(value),
-      { vocabulary: searchVocabulary([ctx.rawBaseline, ctx.rawCandidate]) },
-    );
-    if (found !== undefined && certifyRoot(ctx, found, ctx.direction)) witness = found;
-  }
+  const found = searchPair(ctx, ctx.rawBaseline, ctx.rawCandidate);
+  const witness = found !== undefined && certifyRoot(ctx, found, ctx.direction) ? found : undefined;
   ctx.searched = { witness };
   return witness;
+}
+
+/** A value the baseline and candidate disagree on in the direction being checked. Not yet certified. */
+function searchPair(ctx: Ctx, baseline: Schema, candidate: Schema): unknown | undefined {
+  const input = ctx.direction === "input";
+  const source = createValidator(input ? baseline : candidate, input ? ctx.baselineDialect : ctx.candidateDialect);
+  const other = createValidator(input ? candidate : baseline, input ? ctx.candidateDialect : ctx.baselineDialect);
+  if (!source.ok || !other.ok) return undefined;
+  const seeds = [
+    ...generateCandidatesFromSchema(baseline, { dialect: ctx.baselineDialect, rootSchema: baseline }),
+    ...generateCandidatesFromSchema(candidate, { dialect: ctx.candidateDialect, rootSchema: candidate }),
+  ];
+  return searchWitness(
+    seeds,
+    (value) => source.validate(value) && !other.validate(value),
+    (value) => source.validate(value),
+    { vocabulary: searchVocabulary([baseline, candidate]) },
+  );
+}
+
+/**
+ * Search at the node the finding points into, where the sampler is not defeated by depth, then place the value
+ * in a root instance. It only counts when the original schemas confirm it.
+ */
+function nestedCertifiedWitness(ctx: Ctx, finding: Finding): unknown | undefined {
+  const input = ctx.direction === "input";
+  const path = relativePath(finding.path, ctx.rootPath);
+  for (const node of nodesAlong(ctx.rawBaseline, ctx.rawCandidate, path)) {
+    const local = searchPair(ctx, node.baseline, node.candidate);
+    if (local === undefined) continue;
+    const witness = placeAt(
+      input ? ctx.rawBaseline : ctx.rawCandidate,
+      node.steps,
+      local,
+      input ? ctx.baselineDialect : ctx.candidateDialect,
+    );
+    if (certifyRoot(ctx, witness, ctx.direction)) return witness;
+  }
+  return undefined;
 }
 
 function certifyRoot(ctx: Ctx, witness: unknown, direction: Direction, mode?: OutputCertifyMode): boolean {
@@ -2123,7 +2166,7 @@ function nestedPropertySchema(schema: Schema, relativePathValue: string): Schema
 
 function witnessDirection(ctx: Ctx, finding: Finding): NonNullable<Finding["witnessDirection"]> {
   if (ctx.direction === "input") return "input-rejected";
-  if (finding.code === "OUTPUT_SCHEMA_REMOVED" || finding.code === "SCHEMA_NOW_ACCEPTS_VALUES") {
+  if (finding.code === "OUTPUT_SCHEMA_REMOVED") {
     return "output-rejected";
   }
   return "output-violated";
