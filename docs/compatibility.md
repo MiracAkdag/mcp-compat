@@ -16,6 +16,8 @@ The closed inventory of keywords and catalog fields is `COMPLETENESS_LEDGER` in 
 
 **Unknown or unproven:** `review`, never a silent `compatible`.
 
+**A breaking schema verdict needs proof.** It is reported as `breaking` only when Ajv confirms a payload against both original schemas. When a keyword changed and no such payload is found (an implied constraint such as `minimum: 5` next to `multipleOf: 5`, or a break the search cannot construct), the finding is `review` and says so. `MCP_HEADER_CHANGED` and catalog-level findings are not payload claims and are unaffected.
+
 ## Witness certification
 
 When a schema compare emits a breaking finding, the engine tries to attach a JSON witness.
